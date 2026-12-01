@@ -16,4 +16,8 @@ shutil.copy(os.path.join(root, "demo", "data.json"), os.path.join(site, "demo", 
 open(os.path.join(site, "index.html"), "w").write(
     '<!doctype html><meta http-equiv="refresh" content="0; url=demo/"><a href="demo/">JetCat Logger demo</a>\n')
 open(os.path.join(site, ".nojekyll"), "w").close()
+# Brochure and flyer PDFs (draft for proof reading), published beside the demo.
+mk = os.path.join(root, "demo", "marketing")
+if os.path.isdir(mk):
+    shutil.copytree(mk, os.path.join(site, "marketing"))
 print("site/ built")
