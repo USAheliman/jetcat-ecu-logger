@@ -79,6 +79,29 @@ label{display:block;font-size:13px;color:var(--ink2);margin:8px 0 4px}
 canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .empty{color:var(--ink2);text-align:center;padding:24px 8px}
 .back{border:0;background:none;color:var(--accent);font:inherit;padding:4px 0 10px}
+#helpbtn{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;
+  border:1.5px solid rgba(255,255,255,.75);background:rgba(255,255,255,.14);color:#fff;font:700 18px/1 inherit;cursor:pointer}
+#helpbtn:active{background:rgba(255,255,255,.3)}
+.help{line-height:1.5}
+.help h3{font-size:16px;margin:18px 0 6px;color:var(--accent)}
+.help p{margin:6px 0}
+.help .lead{font-size:15.5px;margin-top:2px}
+.help ul,.help ol{margin:6px 0;padding-left:20px}
+.help li{margin:5px 0}
+.help a{color:var(--accent);text-decoration:underline;cursor:pointer}
+.help ul.topics,.help ul.gloss{list-style:none;padding-left:0}
+.help ul.topics li{padding:7px 10px;border:1px solid var(--line);border-radius:10px;margin:6px 0}
+.help ul.topics a{text-decoration:none}
+.help ul.gloss li{padding:6px 0;border-bottom:1px solid var(--line);margin:0}
+.help code{background:color-mix(in srgb,var(--accent) 12%,transparent);padding:1px 6px;border-radius:5px;font-size:13.5px}
+.help table.leds{border-collapse:collapse;width:100%;margin:6px 0}
+.help table.leds td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+.help table.leds td:first-child{white-space:nowrap;width:1%}
+.led{display:inline-block;width:13px;height:13px;border-radius:50%;margin-right:3px;box-shadow:0 0 6px currentColor}
+.led.r{background:#ef4444;color:#ef4444}.led.y{background:#facc15;color:#facc15}.led.g{background:#22c55e;color:#22c55e}
+.led.fl{animation:ledf 1s steps(1) infinite}.led.ff{animation:ledf .25s steps(1) infinite}
+@keyframes ledf{50%{opacity:.15}}
+.helplink{display:block;margin:6px auto 14px;border:0;background:none;color:var(--ink2);font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer}
 .note{font-size:12.5px;color:var(--ink2);margin-top:8px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px}
 .chip{--cc:var(--accent);border:1.5px solid color-mix(in srgb,var(--cc) 45%,var(--line));border-radius:99px;padding:5px 13px;
@@ -132,6 +155,7 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 <body>
 <header>
   <h1>JetCat Logger</h1>
+  <button id="helpbtn" title="Help with this page" aria-label="Help with this page" onclick="openHelp(ctxHelpTopic())">?</button>
   <div id="status">Connecting…</div>
   <div id="progress"><div></div></div>
 </header>
@@ -142,6 +166,7 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
   <button data-tab="trends">Trends</button>
   <button data-tab="settings">Settings</button>
   <button data-tab="console">Console</button>
+  <button data-tab="help">Help</button>
 </nav>
 <script>
 "use strict";
@@ -454,8 +479,10 @@ function render(){
   else if(tab==="flights") v.innerHTML=detailKey?"":flightsView();
   else if(tab==="trends") v.innerHTML=trendsView();
   else if(tab==="console") v.innerHTML=consoleView();
+  else if(tab==="help") v.innerHTML=helpView();
   else v.innerHTML=settingsView();
   if(tab==="flights"&&detailKey) showFlight(detailKey);
+  if(tab!=="help") v.insertAdjacentHTML("beforeend",`<button class="helplink" onclick="openHelp(ctxHelpTopic())">? Help with this page</button>`);
   if(tab==="trends") drawTrends();
   if(tab==="console") showConsole(true);
 }
@@ -1459,6 +1486,294 @@ async function exportTrends(){
   finally{exporting=false;}
 }
 
+// ---------------------------------------------------------------- help
+// A Help tab: an overview of the app, then a page for each tab and for the logger itself.
+// The "?" in the header (and the link at the foot of every page) opens the help for the page
+// you are on; "Back" returns to it.
+const HELP_TOPICS=[
+  ["overview","Getting started"],["fleet","Fleet tab"],["model","Model page"],["flights","Flights tab"],
+  ["flight","A flight's page"],["trends","Trends tab"],["settings","Settings tab"],["console","Console tab"],
+  ["logger","The logger and its lights"],["excel","Excel downloads"],["updates","Updating the app and logger"],
+  ["glossary","What the words mean"],["trouble","If something isn't working"]];
+const H=(t,body)=>`<h3>${t}</h3>${body}`;
+const HELP={
+overview:`
+<p class="lead">The JetCat Logger is a small box that reads the flight data a JetCat ECU keeps after every run, stores it,
+and shows it on your phone as easy-to-read figures, charts and trends, so you can spot a problem with the turbine before it becomes a failure.</p>
+${H("How it works, in four steps",`<ol class="steps">
+<li><b>Fly as normal.</b> The logger isn't in the model while you fly. The ECU records every second of the run on its own.</li>
+<li><b>After the flight, plug the logger into the ECU</b> with the ECU still switched on: the RJ12 lead goes in the ECU's 6-pin "phone" (RS232) socket, the same one a GSU uses.
+The logger wakes up by itself. The <b>yellow</b> light comes on when it hears the ECU, and the <b>green</b> light flashes while it copies the flight.</li>
+<li><b>Wait about a minute</b> until green stays on. If the turbine is still cooling down, the ECU won't hand over the log yet; the logger keeps asking for up to 10 minutes, so just leave it plugged in.</li>
+<li><b>Open the app and connect.</b> The new flight appears at the top of Fleet and Flights. The phone keeps its own copy, so you can look at your flights later even without the logger.</li></ol>`)}
+${H("Safe for your engine",`<p>The logger only <b>reads</b> from the ECU. It never changes a setting, never sends a throttle or start command, and never changes the ECU's communication speed.</p>`)}
+${H("The tabs at the bottom",`<ul class="topics">
+<li><a onclick="openHelp('fleet')"><b>Fleet</b></a> - a photo tile for each model with its service hours and any warnings.</li>
+<li><a onclick="openHelp('flights')"><b>Flights</b></a> - every downloaded flight, with filters to find the one you want.</li>
+<li><a onclick="openHelp('trends')"><b>Trends</b></a> - how each model's engine figures change from flight to flight.</li>
+<li><a onclick="openHelp('settings')"><b>Settings</b></a> - names, photos and service hours, updates, Wi-Fi and the logger's details.</li>
+<li><a onclick="openHelp('console')"><b>Console</b></a> - a text window into the logger, for checks and fault-finding.</li>
+<li><b>Help</b> - these pages. The <b>?</b> at the top right of every page opens the help for that page.</li></ul>`)}
+${H("More help",`<ul class="topics">
+<li><a onclick="openHelp('logger')">The logger and what its lights mean</a></li>
+<li><a onclick="openHelp('excel')">Excel downloads</a></li>
+<li><a onclick="openHelp('updates')">Updating the app and the logger</a></li>
+<li><a onclick="openHelp('glossary')">What the words mean (EGT, set RPM, flight power…)</a></li>
+<li><a onclick="openHelp('trouble')">If something isn't working</a></li></ul>`)}`,
+
+fleet:`
+<p class="lead">Fleet is the home page: one tile for each model the logger has seen, so you can check them all at a glance.</p>
+${H("How a model is recognised",`<p>Every JetCat ECU has its own serial number and stays with its turbine, so the logger uses the ECU serial to tell your models apart.
+The first time it sees a new ECU, a tile appears named after the serial (for example "ECU 3934"). Give it a proper name and a photo in <a onclick="openHelp('settings')">Settings › Models</a>.</p>`)}
+${H("Order of the tiles",`<p>The model you downloaded most recently comes first, then the others in order of their last download.</p>`)}
+${H("The hours bar under each photo",`<ul>
+<li><b>Since service, e.g. 16.7 / 25 h</b> - engine hours run since its last service, out of the service interval you entered. The bar fills up as the service gets closer.</li>
+<li><b>Green</b>: plenty of time left. <b>Amber</b>: 80 % of the interval used, plan a service. <b>Red</b> with a <b>Service due</b> label: the interval has been reached.</li>
+<li>If you entered the service hours but no interval, it shows the hours since service with no bar.</li>
+<li><b>Engine total</b> - shown instead when no service details have been entered. This is the ECU's own total run time for the turbine.</li></ul>`)}
+${H("Red labels",`<p>A red label under the bar is a <b>trend flag</b> from that model's latest flight: one of its figures (for example "Pump voltage in flight") was outside the usual range for that model.
+It is a prompt to look closer, not proof of a fault. See <a onclick="openHelp('trends')">Trends</a> for how the usual range works.</p>`)}
+${H("Tap a tile",`<p>Tapping a tile opens the <a onclick="openHelp('model')">model page</a> with the rest of the details.</p>`)}`,
+
+model:`
+<p class="lead">The model page gathers everything about one model: its latest flight, its service status, any warnings and its recent flights.</p>
+${H("What's on it",`<ul>
+<li><b>Photo, name and ECU serial</b>, plus the turbine type if the ECU reports it.</li>
+<li><b>Last flight</b> - when it was, how long it ran and its highest exhaust temperature.</li>
+<li><b>Engine total</b> - the ECU's total run time for this turbine.</li>
+<li><b>Starts OK / failed</b> - the ECU's own counts of successful runs and failed starts. A rising failed count is worth investigating (glow plug, gas, fuel).</li>
+<li><b>Since last service</b> - hours since the service you entered, the bar against the interval, and when the service was done. "Set service hours ›" takes you to Settings if nothing is entered yet.</li>
+<li><b>Red labels</b> - trend flags on the latest flight.</li>
+<li><b>Amber "flights not captured"</b> - the ECU counts every successful run. If the counts jump (say from run 560 to 563), the runs in between were flown but never downloaded, so they're missing from the trends.</li>
+<li><b>"N stored"</b> - how many of this model's flights the logger holds.</li></ul>`)}
+${H("Buttons",`<ul>
+<li><b>Last flight ›</b> - opens the latest flight's page with all its charts.</li>
+<li><b>Trends ›</b> - the Trends tab for this model.</li>
+<li><b>All flights ›</b> - the Flights tab, filtered to this model.</li></ul>
+<p>Below them are the five most recent flights; tap one to open it. <b>‹ All models</b> (or the phone's back button) goes back to the tiles.</p>`)}`,
+
+flights:`
+<p class="lead">Every flight the logger has downloaded, newest first, with filters so you can find a particular flight quickly.</p>
+${H("Each line in the list",`<ul>
+<li><b>Model name and run number</b> - the run number is the ECU's own count of successful runs, so it is a permanent reference for that flight.</li>
+<li><b>Date and time</b> of ignition. "before 12 Nov…" means the exact time wasn't known (the logger's clock wasn't set), so the download time is shown instead.</li>
+<li><b>Run time</b> (min:sec) and the <b>highest EGT</b> on the right.</li>
+<li><b>Grey "ground run"</b> - the turbine ran but never reached flight power (90 % throttle or more, for more than 30 seconds after it was running), for example a test run on the bench. Ground runs are left out of the in-flight trends.</li>
+<li><b>Red shutdown reason</b> (for example "Overtemperature") - the ECU stopped the engine itself instead of a normal "Shut down via RC".</li>
+<li><b>Amber "failsafe ×2"</b> - the ECU went into failsafe (lost the receiver signal) during the run.</li>
+<li><b>Red "trend flags"</b> - how many figures were outside the model's usual range.</li>
+<li><b>Amber "no log"</b> - only the summary was saved; the second-by-second log wasn't available.</li></ul>`)}
+${H("Filters",`<p>The filter panel at the top folds up to one line when you're not using it. Your choices are remembered.</p><ul>
+<li><b>Model</b> - all models, or just one.</li>
+<li><b>Date</b> - any, today, the last 7 days, this month, or your own from-to dates.</li>
+<li><b>Type</b> - flights and ground runs, flights only, or ground runs only.</li>
+<li><b>Trend flags / Abnormal shutdown / Failsafe / No log</b> - tap to show only flights with that warning.</li>
+<li><b>Search</b> - type part of a model name, an ECU serial or a run number.</li>
+<li><b>Sort</b> - newest, longest run, highest EGT, slowest start, or by model and run.</li>
+<li><b>Group</b> - none, by model, or by month.</li>
+<li><b>More filters</b> - minimum run time, minimum max EGT, minimum start time and an outside-temperature range.</li></ul>
+<p>The line under the filters says how many flights are shown and their total run time. The Trends tab follows the same model and date choices.</p>`)}
+${H("Download",`<p><b>Analysed logs with charts (Excel)</b> saves every second of the flights currently shown, one sheet per flight, with extra worked-out columns and charts. See <a onclick="openHelp('excel')">Excel downloads</a>.</p>`)}
+<p>Tap any flight to open <a onclick="openHelp('flight')">its page</a>.</p>`,
+
+flight:`
+<p class="lead">Everything about one run: the headline figures, any warnings, and charts of every second from start to shutdown.</p>
+${H("The figures",`<ul>
+<li><b>Run time</b> - from the turbine reaching "Run" to shutdown.</li>
+<li><b>Start, ignition to run</b> - seconds from ignition until the turbine was running on its own. A start that gets slower over several flights can point to the glow plug, the starter or the fuel supply.</li>
+<li><b>Peak EGT, start</b> - the hottest exhaust temperature during the start. A hot start shows up here first.</li>
+<li><b>Max EGT, flight</b> - the hottest exhaust temperature while flying.</li>
+<li><b>Mean RPM / Lowest RPM, flight</b> - average and lowest turbine speed while at flight power.</li>
+<li><b>Mean pump, flight</b> - average fuel-pump voltage at flight power. If the pump needs more voltage than usual for the same speed, fuel isn't getting through as easily (filter, tubing, pump wear).</li>
+<li><b>Lowest battery, start</b> - the ECU battery's lowest voltage during the start, when the starter and glow plug draw the most. A falling figure means the battery is tiring.</li>
+<li><b>Shutdown</b> - why the engine stopped, as the ECU reports it. "Shut down via RC" is the normal one.</li>
+<li><b>Failsafes</b> - how many times, and for how long in total, the ECU was in failsafe.</li>
+<li><b>Engine total</b> and <b>Starts OK / failed</b> - the ECU's lifetime counters at the time of this flight.</li></ul>
+<p>"Shutdown reason and failsafes are only shown when…" appears when the ECU had been switched off and on before the logger was plugged in. The ECU clears those two at power-up, so plug the logger in <b>before</b> switching the model off to keep them.</p>
+<p><b>Red labels</b> at the top are trend flags: figures outside this model's usual range (see <a onclick="openHelp('trends')">Trends</a>).</p>`)}
+${H("The charts",`<ul>
+<li><b>Throttle position</b> - the throttle the ECU received from your transmitter, 0-100 %.</li>
+<li><b>RPM and set RPM</b> - the turbine speed (solid) and the speed the ECU was aiming for (dashed grey). A gap between them shows the turbine lagging behind the throttle.</li>
+<li><b>EGT</b> - exhaust gas temperature in °C.</li>
+<li><b>Pump voltage</b> - how hard the fuel pump was driven.</li>
+<li><b>Battery</b> - the ECU battery voltage.</li></ul>
+<p>Time 0 is the moment of ignition, so the start is always at the left; the time before ignition shows as negative.
+The <b>faint dashed line</b> is this model's previous flight, lined up the same way, so you can compare the two directly.</p>
+<p><b>Tap or drag on any chart</b>: a vertical line appears at the same moment on every chart, and each chart's title shows the values at that moment (and the previous flight's, when there is one). This shows, for example, exactly what the pump and EGT were doing when you opened the throttle.</p>`)}
+${H("Buttons",`<ul>
+<li><b>Flight report (Excel)</b> - a report of this flight to keep or send, with charts. See <a onclick="openHelp('excel')">Excel downloads</a>.</li>
+<li><b>Delete</b> - removes this flight from the logger (and the phone). This can't be undone.</li>
+<li><b>‹ All flights</b> - back to the list.</li></ul>`)}`,
+
+trends:`
+<p class="lead">Trends show how each of a model's key figures changes from one flight to the next, and highlight any flight that is out of line with that model's normal behaviour.</p>
+${H("Reading a chart",`<ul>
+<li>Each <b>dot</b> is one flight. Along the bottom is the ECU's run number, so a gap means flights that weren't downloaded.</li>
+<li>The <b>shaded band</b> is the <b>usual range</b>: the average of that model's previous 10 flights, plus or minus two standard deviations (about 95 % of normal flights fall inside it).</li>
+<li>A <b>circled dot</b> is outside the band: a <b>trend flag</b>. One flag can just be an unusual day (hot weather, a different fuel batch); the same figure drifting for several flights is the thing to act on.</li>
+<li>The band only appears once a model has 5 earlier flights, so flags start from the 6th flight shown.</li>
+<li><b>Tap a dot</b> to open that flight.</li></ul>`)}
+${H("The measures, and what a change can mean",`<ul>
+<li><b>Pump voltage in flight</b> - creeping up: fuel restriction (filter, kinked or hardening tubing, air leak) or a tiring pump.</li>
+<li><b>Start time, ignition to run</b> - getting longer: glow plug, starter, gas or fuel delivery at start.</li>
+<li><b>Peak EGT during start</b> - getting hotter: rich or slow starts, worth checking before it becomes a hot start.</li>
+<li><b>Mean EGT in flight / Max EGT in flight</b> - running hotter than usual for the same flying: possible wear, dirt or a sensor problem.</li>
+<li><b>Mean RPM / Lowest RPM in flight</b> - changes in how the engine holds speed.</li>
+<li><b>Lowest battery during start</b> - falling: the ECU battery is ageing or wasn't fully charged.</li></ul>
+<p>Ground runs are left out of the in-flight measures, but included in the start measures.</p>`)}
+${H("Choosing what's shown",`<p>Pick the model at the top. The Trends tab follows the model and date filters you set on the Flights tab; "Show all dates" clears the dates. The usual range is always worked out from all of the model's earlier flights, whatever dates are shown.</p>`)}
+${H("Download",`<p><b>Trends workbook, all models (Excel)</b> saves a summary of every model and a sheet per model with all its flights, the usual ranges and flags, and charts. See <a onclick="openHelp('excel')">Excel downloads</a>.</p>`)}`,
+
+settings:`
+<p class="lead">Settings is where you name your models, add photos and service hours, update the app and logger, and see the logger's details.</p>
+${H("Models",`<p>One section for each ECU the logger has seen (listed by its serial and engine total).</p><ul>
+<li><b>Name</b> - type a name (for example "BO105") and tap <b>Save</b>. It is used everywhere in the app.</li>
+<li><b>Photo</b> - tap <b>Choose photo…</b> and pick a picture. It is trimmed to a wide 16:9 shape and shrunk before being saved on the logger. <b>Remove photo</b> deletes it.</li>
+<li><b>Engine hours at last service</b> - the engine total when the turbine was last serviced, <b>Service date</b> and <b>Service interval</b> (hours between services, from the turbine manual; optional).
+Tap <b>Save service</b>. These drive the hours bar on the Fleet tab.</li>
+<li><b>Serviced now</b> - fills in today's date and the current engine total in one tap, for when you've just had the service done. Tap Save service afterwards.</li></ul>
+<p>Names, photos and service details are stored on the logger, so every phone that connects to it sees them; the app also keeps a copy. They can only be changed while connected to the logger.</p>`)}
+${H("Phone app (in the app only)",`<ul>
+<li>How many flights are kept on this phone.</li>
+<li><b>OneDrive</b> (when your version of the app has it set up) - sign in to have every new flight copied to your OneDrive automatically (an Excel workbook plus the logs). <b>Upload now</b> sends anything waiting.</li>
+<li><b>Loggers…</b> - back to the app's home screen to connect to a different logger or view the phone's copies.</li></ul>`)}
+${H("Updates (in the app only)",`<p>Check for a new app version and install new logger firmware over Bluetooth. See <a onclick="openHelp('updates')">Updating the app and logger</a>.</p>`)}
+${H("Logger",`<ul>
+<li><b>Firmware</b> - the logger's software version.</li>
+<li><b>Clock</b> - the logger's date and time (set automatically from your phone). "RTC" means it has a clock chip that keeps time while asleep. Flight times are worked out from this clock.</li>
+<li><b>Stored</b> - number of flights and how much of the logger's memory they use.</li>
+<li><b>Connected by</b> - Bluetooth, Wi-Fi, or "Copies on this phone" when not connected.</li>
+<li><b>Logger battery</b> - voltage and approximate charge, and whether it is charging.</li>
+<li><b>Last download</b> - the result of the last download.</li>
+<li><b>Download from ECU now</b> - read the ECU again (with the logger plugged in). Flights already stored are skipped, so this is safe to press.</li>
+<li><b>Export all flights (CSV)</b> - one line per flight with all the summary figures, for a spreadsheet.</li></ul>
+<p>When the phone isn't connected, this card says so and the pages show the flights kept on the phone.</p>`)}
+${H("Home Wi-Fi",`<p>Optional. Enter your home network name and password and tap <b>Save</b>. When the logger is awake and in range, you can open the same pages in any browser on that network
+at <b>http://jetcat-logger.local</b> (or the address shown here), which is handy on a PC. The logger looks for the network for about 15 seconds after it wakes, then turns Wi-Fi off to save battery.</p>`)}`,
+
+console:`
+<p class="lead">The Console is a text window into the logger. You don't need it for normal use; it's for checking what the logger is doing and for fault-finding.</p>
+${H("What you see",`<p>The top part shows what the logger reports as it works, for example "[ecu] connected", each download step, battery readings and any faults. It keeps updating while the tab is open.</p>`)}
+${H("Sending a command",`<p>Type a command in the box and tap <b>Send</b>. Useful ones:</p><ul class="cmds">
+<li><code>help</code> - list every command.</li>
+<li><code>status</code> - state, result of the last download, clock and memory used.</li>
+<li><code>ls</code> - list the stored flights.</li>
+<li><code>power</code> - battery voltage, charging, what woke the logger and how long until it sleeps.</li>
+<li><code>net</code> - Wi-Fi, Bluetooth and firmware details.</li>
+<li><code>stay on</code> - keep the logger awake for bench work (until <code>stay off</code> or a restart).</li>
+<li><code>sleep</code> - put the logger to sleep now.</li>
+<li><code>dl</code> - download from the ECU again (same as the Settings button).</li></ul>
+<p>Commands that delete flights (<code>rm</code>, <code>rmall YES</code>) can't be undone, so use them with care.</p>`)}`,
+
+logger:`
+<p class="lead">The logger runs on its own rechargeable battery, wakes up when it's needed and sleeps the rest of the time. Its three lights tell you what it's doing.</p>
+${H("Waking and sleeping",`<ul>
+<li>It <b>wakes</b> when you plug it into a powered ECU, or when you press its button.</li>
+<li>It <b>stays awake</b> while plugged into the ECU, while the phone is connected, while charging, and for 10 minutes after the last of those.</li>
+<li>Then it <b>goes to sleep</b> by itself. Press the button to wake it to connect from your phone.</li>
+<li>On Bluetooth it appears as <b>JetCat-Logger</b>.</li></ul>`)}
+${H("The lights",`<table class="leds">
+<tr><td><span class="led r"></span></td><td><b>Red steady</b></td><td>Awake and working.</td></tr>
+<tr><td><span class="led r fl"></span></td><td><b>Red slow flash</b></td><td>Battery low - charge it soon.</td></tr>
+<tr><td><span class="led y"></span></td><td><b>Yellow steady</b></td><td>Talking to the ECU.</td></tr>
+<tr><td><span class="led g fl"></span></td><td><b>Green slow flash</b> (with yellow)</td><td>Copying the flight from the ECU. Leave it plugged in.</td></tr>
+<tr><td><span class="led g"></span></td><td><b>Green steady</b> (with yellow)</td><td>Flight saved. You can unplug it.</td></tr>
+<tr><td><span class="led r ff"></span><span class="led y ff"></span><span class="led g ff"></span></td><td><b>All three flashing fast</b></td><td>Something went wrong. Unplug, plug in again; if it repeats, look at the Console.</td></tr></table>`)}
+${H("Battery level and charging",`<p>When you press the button, one light shows the battery level for 3 seconds: <b>green</b> above about 70 %, <b>yellow</b> 30-70 %, <b>red</b> below 30 %.</p>
+<p>While <b>charging</b>, that light flashes slowly. When the battery is <b>full</b>, green stays on. Settings › Logger also shows the battery voltage and percentage.</p>
+<p>If the battery gets very low, the logger turns its radios off and sleeps to protect the battery (never in the middle of a download).</p>`)}`,
+
+excel:`
+<p class="lead">Three buttons save Excel workbooks (.xlsx) you can open in Excel, Google Sheets or Numbers, on a PC or a phone. The charts in them are real Excel charts you can change.</p>
+${H("Flight report (on a flight's page)",`<p>A one-page report of the flight, to keep or send to someone, for example a service centre.</p><ul>
+<li>The flight's figures side by side with the previous flight and the model's average.</li>
+<li><b>Checks</b> - any figure outside the usual range, explained in plain words, plus the shutdown reason and failsafes.</li>
+<li>Engine hours and hours since service.</li>
+<li>Charts of throttle, RPM, EGT, pump and battery, with the previous flight dashed.</li>
+<li>Extra sheets with every second of this flight and the previous one.</li></ul>`)}
+${H("Analysed logs with charts (Flights tab)",`<p>One sheet for each flight shown in the list (so set the filters first), with every second the ECU recorded plus worked-out columns:
+time from ignition, what the engine was doing (starting, flight power, idle, cooling down), RPM error (set RPM minus RPM), how fast EGT was changing, pump volts per 1000 rpm, and battery drop. Each sheet has charts on the right.</p>`)}
+${H("Trends workbook (Trends tab)",`<p>A summary line for each model, then a sheet per model with one row per flight: all the trend measures, the usual range, and any flags in red, with a chart for each measure.</p>`)}
+${H("Saving the file",`<p>In the app, your phone's share menu opens: save the file to your phone or Drive, or send it by email or a messaging app. In a browser, the file downloads.</p>`)}`,
+
+updates:`
+<p class="lead">New versions of the app and the logger's software are published online. You can install both from your phone.</p>
+${H("Updating the app",`<ul>
+<li>The app checks for a new version each time it starts, and offers it with a short list of what's new. Tap <b>Update</b>.</li>
+<li>You can also check yourself in Settings › Updates.</li>
+<li>On Samsung phones with <b>Auto Blocker</b> switched on, Android blocks the install: switch Auto Blocker off (Settings › Security and privacy › Auto Blocker), install, then switch it back on.</li></ul>`)}
+${H("Updating the logger",`<ol class="steps">
+<li>Connect to the logger over Bluetooth.</li>
+<li>Go to Settings › Updates. The list shows each version with its notes, and which one is running now.</li>
+<li>Tap <b>Install</b>. The phone downloads the firmware and sends it to the logger; keep the phone close until it finishes.</li>
+<li>The logger restarts by itself. Reconnect and check the version in Settings.</li></ol>
+<p>If anything goes wrong during an update, the logger keeps running its previous version. Your flights are not touched by an update.</p>`)}`,
+
+glossary:`
+<ul class="gloss">
+<li><b>ECU</b> - the turbine's Engine Control Unit. It controls the engine and records its data.</li>
+<li><b>Serial</b> - the ECU's own number. The app uses it to recognise each model.</li>
+<li><b>RPM</b> - turbine speed in revolutions per minute.</li>
+<li><b>Set RPM</b> - the speed the ECU is trying to reach, worked out from your throttle.</li>
+<li><b>EGT</b> - Exhaust Gas Temperature, measured by the thermocouple at the exhaust, in °C.</li>
+<li><b>Pump voltage</b> - the voltage the ECU sends to the fuel pump. More volts = more fuel.</li>
+<li><b>Throttle</b> - the throttle position the ECU receives from the receiver, 0-100 %.</li>
+<li><b>ECU state</b> - what the ECU says it's doing: Off, Ignite, Accelerate, Run, Cool down and so on.</li>
+<li><b>Ignition</b> - the moment the ECU starts lighting the engine. Time 0 on the charts.</li>
+<li><b>Run</b> - the turbine running on its own after the start.</li>
+<li><b>Flight power</b> - running at 90 % throttle or more. A <b>flight</b> has some time at flight power more than 30 seconds after Run; a <b>ground run</b> doesn't.</li>
+<li><b>Cool down</b> - after shutdown the ECU spins the engine to cool it. It won't hand over its log until this is finished.</li>
+<li><b>Run number</b> - the ECU's count of successful runs. Each flight's permanent reference.</li>
+<li><b>Engine total</b> - the ECU's total run time for the turbine, in hours.</li>
+<li><b>Failsafe</b> - what the ECU does when it loses the receiver signal.</li>
+<li><b>Shutdown reason</b> - why the ECU stopped the engine. "Shut down via RC" is normal; anything else (Overtemperature, Low RPM off, Fuel fail…) is shown in red.</li>
+<li><b>Usual range</b> - the average of a model's previous 10 flights ± 2 standard deviations.</li>
+<li><b>Trend flag</b> - a figure outside the usual range.</li>
+<li><b>Service interval</b> - engine hours between services, from the turbine manual.</li>
+<li><b>Log</b> - the second-by-second record the ECU keeps of its last runs (about the last 16 minutes).</li></ul>`,
+
+trouble:`
+${H("The app can't find the logger",`<ul>
+<li>Wake it: press its button, or plug it into a powered ECU. The red light shows it's awake.</li>
+<li>Make sure Bluetooth is on and the app has permission to use it.</li>
+<li>Stand closer. "Too far" next to the logger means a weak signal; you can still tap it to try.</li>
+<li>It sleeps 10 minutes after last use, so press the button again if it's been a while.</li></ul>`)}
+${H("A flight didn't download",`<ul>
+<li>The ECU must be switched on, and the logger plugged into its RS232 socket.</li>
+<li>If the yellow light comes on but green keeps flashing for a long time, the turbine is still cooling down. Leave it; the logger waits up to 10 minutes.</li>
+<li>All three lights flashing fast means it failed: unplug and plug in again, or tap <b>Download from ECU now</b> in Settings. The Console shows the reason.</li></ul>`)}
+${H("Shutdown reason and failsafes show –",`<p>The ECU clears these when it's switched on, so they only belong to the flight if the logger is plugged in before the model is switched off. Plug it in first, then switch off.</p>`)}
+${H("The date says \"before …\"",`<p>The logger's clock wasn't set when it downloaded that flight, so the time of the download is shown instead. Connecting with the app sets the clock.</p>`)}
+${H("\"flights not captured\"",`<p>The ECU's run count jumped, so some flights were flown without being downloaded. The ECU only keeps about the last 16 minutes of running, so download after every flight to keep the trends complete.</p>`)}
+${H("The app update won't install",`<p>On a Samsung phone, switch off Auto Blocker for the install, then switch it back on. See <a onclick="openHelp('updates')">Updating</a>.</p>`)}
+${H("Can I change things when not connected?",`<p>You can look at everything kept on the phone, but names, photos, service hours and deleting need a connection to the logger, because that's where they're stored.</p>`)}`
+};
+let helpTopic="overview", helpFrom=null;
+function ctxHelpTopic(){
+  if(tab==="fleet")return fleetSerial?"model":"fleet";
+  if(tab==="flights")return detailKey?"flight":"flights";
+  if(tab==="help")return helpTopic;
+  return tab;
+}
+function openHelp(topic){
+  if(tab!=="help") helpFrom={tab,detailKey,fleetSerial};
+  helpTopic=HELP[topic]?topic:"overview"; tab="help"; render(); window.scrollTo(0,0);
+}
+function backFromHelp(){
+  const f=helpFrom; helpFrom=null; if(!f){helpTopic="overview";render();return;}
+  tab=f.tab; detailKey=f.detailKey; fleetSerial=f.fleetSerial; render(); window.scrollTo(0,0);
+  if(tab==="console")pollConsole();
+}
+function helpView(){
+  const t=HELP_TOPICS.find(x=>x[0]===helpTopic)||HELP_TOPICS[0];
+  const fromName=helpFrom?({fleet:helpFrom.fleetSerial?heliName(helpFrom.fleetSerial):"Fleet",flights:helpFrom.detailKey?"the flight":"Flights",trends:"Trends",settings:"Settings",console:"Console"}[helpFrom.tab]||"the app"):null;
+  const back=fromName?`<button class="back" onclick="backFromHelp()">‹ Back to ${esc(fromName)}</button>`
+    :helpTopic!=="overview"?`<button class="back" onclick="helpTopic='overview';render();window.scrollTo(0,0)">‹ Help contents</button>`:"";
+  const others=HELP_TOPICS.filter(x=>x[0]!==helpTopic).map(x=>`<button class="chip" onclick="openHelp('${x[0]}')">${esc(x[1])}</button>`).join("");
+  return `${back}<div class="card help"><h2>${esc(t[1])}</h2>${HELP[t[0]]}</div>
+    <div class="card"><div class="sub" style="margin-bottom:6px">Other help topics</div><div class="chips">${others}</div></div>`;
+}
+
 let toastT;
 function toast(msg){let t=$("#toast");if(!t){t=document.createElement("div");t.id="toast";
   t.style.cssText="position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;z-index:9;max-width:90%";
@@ -1492,7 +1807,7 @@ async function pollStatus(){
     if(tab==="settings"&&![...document.querySelectorAll("#view input")].some(i=>i===document.activeElement||i.value!==i.defaultValue))render();
   }catch(e){$("#status").textContent="Not connected to the logger";}
 }
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(tab!=="flights")detailKey=null;if(tab==="fleet")fleetSerial=null;render();
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(tab!=="flights")detailKey=null;if(tab==="fleet")fleetSerial=null;if(tab==="help"){helpTopic="overview";helpFrom=null;}render();window.scrollTo(0,0);
   if(tab==="console")pollConsole();});
 window.addEventListener("resize",()=>{if(tab==="trends")drawTrends();else if(detailKey)showFlight(detailKey);});
 (async()=>{
