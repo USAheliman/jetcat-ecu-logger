@@ -1,6 +1,5 @@
-1.1.4
+1.1.5
 
-Flights
-- Throttle position chart at the top of each flight, lined up with RPM, EGT, pump and battery
-- Throttle chart in the Excel flight report and analysed logs too
-- CSV buttons removed from the Flights tab and flight page (Settings still has Export all flights)
+Help
+- New Help tab: how the logger works, a page for every tab, what the logger lights mean, Excel downloads, updating, a glossary and troubleshooting
+- The ? at the top right of every page opens the help for that page
