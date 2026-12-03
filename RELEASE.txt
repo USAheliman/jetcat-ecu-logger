@@ -1,5 +1,8 @@
-1.1.5
+1.2.0
 
-Help
-- New Help tab: how the logger works, a page for every tab, what the logger lights mean, Excel downloads, updating, a glossary and troubleshooting
-- The ? at the top right of every page opens the help for that page
+Backups and a logger that never runs out of room.
+- Automatic backups on the phone of every flight, log, model name, service detail and photo: newest, about a week old and about a month old. Each file is checked before a backup is made; if anything is wrong the older backups are kept and Settings shows the problem.
+- Settings > Backups: Share backup (Google Drive, OneDrive, iCloud, email, WhatsApp...), Save backup to a folder, Restore backup. Shows when you last copied a backup off the phone; a reminder after 20 new flights or 30 days.
+- The phone now also keeps each flight's raw ECU data. The first connection to the logger after updating takes a while longer while it copies these.
+- Deleting a flight in the app removes it from the logger and the phone (older backups still have it).
+- Logger firmware: logs stored compressed (about a third of the space, several hundred flights). When the memory is nearly full the logger removes the oldest flights the phone already holds, so a new flight can always be saved. Console: store, compact.
