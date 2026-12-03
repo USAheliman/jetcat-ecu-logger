@@ -51,7 +51,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
-    companion object { const val SHARED_ACTION = "com.usaheliman.jetcatlogger.BACKUP_SHARED" }
     // Photo picker for <input type=file> on the pages (heli photos): a WebView needs this.
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val pickFile = registerForActivityResult(
@@ -718,6 +717,7 @@ class MainActivity : AppCompatActivity() {
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
 
     companion object {
+        const val SHARED_ACTION = "com.usaheliman.jetcatlogger.BACKUP_SHARED"
         // fetch() -> AndroidBle.request -> window.__bleResolve, from Malcolm's RXV2App shim.
         private const val SHIM = """<script>
 (function(){

@@ -48,7 +48,7 @@ nav button.on::before{content:"";position:absolute;top:0;left:22%;right:22%;heig
   box-shadow:0 1px 3px rgba(20,40,80,.07);border-top:4px solid var(--sec,var(--line))}
 .card h2{font-size:16.5px;margin:0 0 2px;color:var(--sec-ink,var(--ink))}
 .card.heli{--sec:var(--hc);--sec-ink:var(--hc)}
-.s-blue{--sec:#2563eb}.s-teal{--sec:#0d9488}.s-violet{--sec:#7c3aed}.s-green{--sec:#16a34a}
+.s-blue{--sec:#2563eb}.s-teal{--sec:#0d9488}.s-violet{--sec:#7c3aed}.s-green{--sec:#16a34a}.s-red{--sec:#dc2626}
 .s-amber{--sec:#d97706}.s-slate{--sec:#64748b}.s-rose{--sec:#e11d48}.s-indigo{--sec:#4f46e5}
 .sub{color:var(--ink2);font-size:13px}
 .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
@@ -779,6 +779,7 @@ function settingsView(){
     </div>`;}).join(""):`<div class="note">Models appear here once a flight has been downloaded.</div>`}
   </div>
   ${appCard()}
+  ${backupCard()}
   ${updatesCard(s)}
   ${s.via==="phone"?`<div class="card s-teal"><h2>Logger</h2><div class="sub">Not connected. These pages are showing the ${s.flights} flight${s.flights===1?"":"s"} kept on this phone.
     Plug the logger into an ECU, or press its button, and connect from the app's home screen.</div>
@@ -786,11 +787,12 @@ function settingsView(){
     <div class="grid">
       <div class="kv"><div class="k">Firmware</div><div class="v" style="font-size:14px">${esc(s.fw)} (${esc(s.running_partition)}, ${esc(s.ota_state)})</div></div>
       <div class="kv"><div class="k">Clock</div><div class="v" style="font-size:14px">${s.clock?esc(fmtDate(new Date(s.clock))):"not set"}${s.rtc?" · RTC":""}</div></div>
-      <div class="kv"><div class="k">Stored</div><div class="v" style="font-size:14px">${s.flights} flights · ${s.flash_used_kb} / ${s.flash_total_kb} KB</div></div>
+      <div class="kv"><div class="k">Stored</div><div class="v" style="font-size:14px">${s.flights} flights · ${s.flash_used_kb} / ${s.flash_total_kb} KB${s.flash_free_kb!=null?` · ${s.flash_free_kb} KB free`:""}</div></div>
       <div class="kv"><div class="k">Connected by</div><div class="v" style="font-size:14px">${viaText(s.via)}</div></div>
       ${battText(s)?`<div class="kv"><div class="k">Logger battery</div><div class="v" style="font-size:14px">${(s.power.battery_mv/1000).toFixed(2)} V · ~${battPct(s.power.battery_mv)}%${s.power.low?" · LOW":""}${s.power.charge==="charging"?" · charging":s.power.charge==="charged"?" · charged":""}</div></div>`:""}
     </div>
     <div class="note">Last download: ${esc(s.last)}</div>
+    ${s.flash_free_kb!=null?`<div class="note">The logger never runs out of room: when its memory is nearly full it removes the oldest flights${IN_APP?" this phone already holds":" a phone app already holds"} (the full log and raw ECU data first, the summary last).${IN_APP?" Every flight stays on this phone.":""}</div>`:""}
     <div class="btns"><button class="btn primary" onclick="downloadNow()">Download from ECU now</button>
       <button class="btn" onclick="exportSummary()">Export all flights (CSV)</button></div>
   </div>
@@ -812,6 +814,31 @@ function appCard(){
     <div class="btns">${o.configured?(o.signedIn?`<button class="btn" onclick="AndroidApp.oneDriveUploadNow()">Upload now</button><button class="btn" onclick="if(confirm('Sign out of OneDrive?'))AndroidApp.oneDriveSignOut()">Sign out</button>`
       :`<button class="btn primary" onclick="AndroidApp.oneDriveSignIn()">Sign in to OneDrive</button>`):""}
       <button class="btn" onclick="AndroidApp.home()">Loggers…</button></div></div>`;
+}
+
+// Backups (phone app): automatic backup files on the phone, copying one off the phone, restore.
+window.onBackupChanged=function(){if(tab==="settings"&&![...document.querySelectorAll("#view input")].some(i=>i===document.activeElement))render();};
+window.reloadAll=function(){loadFlights().catch(()=>{});};
+function backupCard(){
+  if(!IN_APP||!AndroidApp.backupStatus)return "";
+  let b={};try{b=JSON.parse(AndroidApp.backupStatus());}catch(e){}
+  const gen=(label,g)=>g?`<div class="kv"><div class="k">${label}</div><div class="v" style="font-size:14px">${esc(g.date)} · ${g.flights} flight${g.flights===1?"":"s"}</div></div>`:"";
+  const copied=b.copied?`Last copied off this phone: <b>${esc(b.copied)}</b>${b.new_since_copy?` · ${b.new_since_copy} new flight${b.new_since_copy===1?"":"s"} since`:" · nothing new since"}`
+    :`<b>Not yet copied off this phone.</b>`;
+  return `<div class="card ${b.problem?"s-red":"s-green"}"><h2>Backups</h2>
+    <div class="sub">The app backs up every flight, log, model name, service detail and photo by itself, and keeps three backups spread out in time (newest, about a week old, about a month old).
+    To be safe if the phone is lost or broken, copy a backup somewhere else now and then.</div>
+    ${b.problem?`<div class="note" style="color:var(--bad)"><b>Backups stopped${b.problem_date?" on "+esc(b.problem_date):""}:</b> ${esc(b.problem)}.<br>
+      The older backups have been kept as they were. If you know why (for example you restored or deleted something yourself) and the flights on this phone look right, tap <b>Files are OK</b>.</div>`:""}
+    <div class="grid">${gen("Newest",b.daily)}${gen("Weekly",b.weekly)}${gen("Monthly",b.monthly)}</div>
+    ${!b.daily&&!b.problem?`<div class="note">No backup yet - one is made after the first flights arrive.</div>`:""}
+    <div class="note">${copied}</div>
+    <div class="btns"><button class="btn primary" onclick="AndroidApp.backupShare()">Share backup…</button>
+      <button class="btn" onclick="AndroidApp.backupSave()">Save backup to…</button>
+      <button class="btn" onclick="if(confirm('Restore flights from a backup file? Flights already on this phone are kept; the rest are added.'))AndroidApp.backupRestore()">Restore backup…</button>
+      ${b.problem?`<button class="btn" onclick="AndroidApp.backupNow()">Check again</button><button class="btn danger" onclick="if(confirm('Accept the files on this phone as they are now, and start backing up again?'))AndroidApp.backupAccept()">Files are OK</button>`:""}
+    </div>
+    <div class="note">Share sends the backup file to Google Drive, OneDrive, iCloud, Dropbox, email, WhatsApp… Save puts it in a folder you choose. It's one .zip file that also opens on a PC.</div></div>`;
 }
 
 // ---------------------------------------------------------------- updates (phone app only)
@@ -960,7 +987,7 @@ async function saveWifi(){
 }
 async function downloadNow(){try{await post("/api/download");toast("Downloading…");}catch(e){toast(e.message);}}
 async function deleteFlight(key){
-  if(!confirm("Delete this flight from the logger? Export it first if you want to keep it."))return;
+  if(!confirm(IN_APP?"Delete this flight from the logger and this phone? Older backups still have it.":"Delete this flight from the logger? Export it first if you want to keep it."))return;
   try{await post("/api/delete",{key});detailKey=null;await loadFlights();toast("Deleted");}catch(e){toast(e.message);}
 }
 function saveFile(name,text){
@@ -1637,11 +1664,22 @@ ${H("Phone app (in the app only)",`<ul>
 <li>How many flights are kept on this phone.</li>
 <li><b>OneDrive</b> (when your version of the app has it set up) - sign in to have every new flight copied to your OneDrive automatically (an Excel workbook plus the logs). <b>Upload now</b> sends anything waiting.</li>
 <li><b>Loggers…</b> - back to the app's home screen to connect to a different logger or view the phone's copies.</li></ul>`)}
+${H("Backups (in the app only)",`<p>The phone keeps every flight, even after the logger has made room by removing old ones, so the phone is where all your data is. The app backs it up by itself:</p><ul>
+<li>After new flights arrive it makes a backup: one .zip file with every flight, log, model name, service detail and photo.</li>
+<li>It keeps <b>three</b>: the <b>newest</b>, one about a <b>week</b> old and one about a <b>month</b> old, so a problem can't spoil all of them.</li>
+<li>Before each backup it checks every file is exactly as it arrived and that no flight has gone missing. If something is wrong it <b>stops</b>, keeps the old backups and shows the problem here. <b>Check again</b> re-runs the check; <b>Files are OK</b> accepts the phone's files as they are (use it only if you know why, for example after deleting flights yourself).</li></ul>
+<p>The backups are on the phone, so to be safe if the phone is lost or broken, copy one somewhere else:</p><ul>
+<li><b>Share backup…</b> - pick Google Drive, OneDrive, iCloud, Dropbox, email, WhatsApp or any other app.</li>
+<li><b>Save backup to…</b> - pick a folder, for example Downloads or a memory card.</li>
+<li>The card shows when you last did this and how many flights have arrived since. After 20 new flights, or 30 days, the app reminds you.</li>
+<li><b>Restore backup…</b> - on a new or reset phone, pick a backup file and the flights come back. Flights already on the phone are kept; the rest are added.</li></ul>
+<p>Deleting a flight in the app removes it from the logger and the phone; older backups still have it.</p>`)}
 ${H("Updates (in the app only)",`<p>Check for a new app version and install new logger firmware over Bluetooth. See <a onclick="openHelp('updates')">Updating the app and logger</a>.</p>`)}
 ${H("Logger",`<ul>
 <li><b>Firmware</b> - the logger's software version.</li>
 <li><b>Clock</b> - the logger's date and time (set automatically from your phone). "RTC" means it has a clock chip that keeps time while asleep. Flight times are worked out from this clock.</li>
-<li><b>Stored</b> - number of flights and how much of the logger's memory they use.</li>
+<li><b>Stored</b> - number of flights, how much of the logger's memory they use and how much is free. The logs are stored compressed, so it holds several hundred flights.
+When the memory is nearly full the logger makes room by itself: it removes the oldest flights the phone app already holds - the full log and raw ECU data first, the summary last - so a new flight can always be saved. The phone keeps them all.</li>
 <li><b>Connected by</b> - Bluetooth, Wi-Fi, or "Copies on this phone" when not connected.</li>
 <li><b>Logger battery</b> - voltage and approximate charge, and whether it is charging.</li>
 <li><b>Last download</b> - the result of the last download.</li>
@@ -1658,6 +1696,7 @@ ${H("Sending a command",`<p>Type a command in the box and tap <b>Send</b>. Usefu
 <li><code>help</code> - list every command.</li>
 <li><code>status</code> - state, result of the last download, clock and memory used.</li>
 <li><code>ls</code> - list the stored flights.</li>
+<li><code>store</code> - how many flights are complete, trimmed to make room, and held by the phone.</li>
 <li><code>power</code> - battery voltage, charging, what woke the logger and how long until it sleeps.</li>
 <li><code>net</code> - Wi-Fi, Bluetooth and firmware details.</li>
 <li><code>stay on</code> - keep the logger awake for bench work (until <code>stay off</code> or a restart).</li>
