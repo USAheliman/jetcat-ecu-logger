@@ -1,5 +1,9 @@
 #include "store.h"
+#include "gz.h"
+#include "console.h"
 #include <LittleFS.h>
+#include <algorithm>
+#include <time.h>
 
 namespace store {
 
@@ -53,7 +57,7 @@ bool printFile(const String& path, Print& out) {
 
 bool removeFlight(const String& key) {
     bool any = false;
-    for (const char* ext : {".json", ".csv", ".raw"}) {
+    for (const char* ext : {".json", ".csv", ".raw", ".csv.gz", ".raw.gz"}) {
         String p = String(DIR) + "/" + key + ext;
         if (LittleFS.exists(p)) { LittleFS.remove(p); any = true; }
     }
@@ -66,6 +70,254 @@ void removeAll() {
 
 size_t usedBytes() { return LittleFS.usedBytes(); }
 size_t totalBytes() { return LittleFS.totalBytes(); }
+size_t freeBytes() { size_t t = totalBytes(), u = usedBytes(); return u < t ? t - u : 0; }
+
+// ---------------------------------------------------------------- compressed parts
+static String partPath(const String& key, const char* part, bool gzip) {
+    return String(DIR) + "/" + key + "." + part + (gzip ? ".gz" : "");
+}
+static bool validPart(const char* part) { return !strcmp(part, "csv") || !strcmp(part, "raw"); }
+
+static size_t fileSize(const String& path) {
+    File f = LittleFS.open(path, "r");
+    if (!f) return 0;
+    size_t n = f.size();
+    f.close();
+    return n;
+}
+
+static bool readBytes(const String& path, std::string& out) {
+    out.clear();
+    File f = LittleFS.open(path, "r");
+    if (!f) return false;
+    out.resize(f.size());
+    size_t n = out.empty() ? 0 : f.read((uint8_t*)&out[0], out.size());
+    f.close();
+    if (n != out.size()) { out.clear(); return false; }
+    return true;
+}
+
+bool hasPart(const String& key, const char* part) {
+    return validPart(part) && (LittleFS.exists(partPath(key, part, true)) || LittleFS.exists(partPath(key, part, false)));
+}
+bool partIsGz(const String& key, const char* part) { return validPart(part) && LittleFS.exists(partPath(key, part, true)); }
+size_t partFileBytes(const String& key, const char* part) {
+    if (!validPart(part)) return 0;
+    size_t n = fileSize(partPath(key, part, true));
+    return n ? n : fileSize(partPath(key, part, false));
+}
+
+bool readPart(const String& key, const char* part, std::string& out) {
+    out.clear();
+    if (!validPart(part)) return false;
+    String gp = partPath(key, part, true);
+    if (LittleFS.exists(gp)) {
+        std::string z;
+        if (!readBytes(gp, z)) return false;
+        return gz::decompress((const uint8_t*)z.data(), z.size(), out);
+    }
+    return readBytes(partPath(key, part, false), out);
+}
+
+bool readPartGz(const String& key, const char* part, std::string& out) {
+    out.clear();
+    if (!validPart(part)) return false;
+    String gp = partPath(key, part, true);
+    if (LittleFS.exists(gp)) return readBytes(gp, out);
+    std::string plain;
+    if (!readBytes(partPath(key, part, false), plain)) return false;
+    return gz::compressChecked((const uint8_t*)plain.data(), plain.size(), out);
+}
+
+bool writePartPrepared(const String& key, const char* part, const std::string& bytes, bool isGz) {
+    if (!validPart(part)) return false;
+    if (!write(partPath(key, part, isGz), (const uint8_t*)bytes.data(), bytes.size())) return false;
+    LittleFS.remove(partPath(key, part, !isGz));    // only one form of each part
+    return true;
+}
+
+bool writePart(const String& key, const char* part, const uint8_t* data, size_t len) {
+    std::string z;
+    if (gz::compressChecked(data, len, z)) return writePartPrepared(key, part, z, true);
+    return writePartPrepared(key, part, std::string((const char*)data, len), false);
+}
+
+bool removePart(const String& key, const char* part) {
+    if (!validPart(part)) return false;
+    bool a = LittleFS.remove(partPath(key, part, true));
+    bool b = LittleFS.remove(partPath(key, part, false));
+    return a || b;
+}
+
+static bool compactOne(const String& key, const char* part) {
+    String pp = partPath(key, part, false);
+    if (!LittleFS.exists(pp) || LittleFS.exists(partPath(key, part, true))) return false;
+    std::string plain, z;
+    if (!readBytes(pp, plain) || !gz::compressChecked((const uint8_t*)plain.data(), plain.size(), z)) return false;
+    if (z.size() + 4096 >= plain.size()) return false;              // no saving worth having
+    if (!write(partPath(key, part, true), (const uint8_t*)z.data(), z.size())) return false;
+    LittleFS.remove(pp);
+    return true;
+}
+
+// ---------------------------------------------------------------- rolling store
+static const char* HELD = "/config/held.txt";
+static std::vector<String> g_held;
+static bool g_heldLoaded = false;
+
+static void loadHeld() {
+    if (g_heldLoaded) return;
+    g_heldLoaded = true;
+    g_held.clear();
+    String t = readText(HELD);
+    int start = 0;
+    while (start < (int)t.length()) {
+        int nl = t.indexOf('\n', start);
+        String k = nl < 0 ? t.substring(start) : t.substring(start, nl);
+        k.trim();
+        if (validKey(k)) g_held.push_back(k);
+        if (nl < 0) break;
+        start = nl + 1;
+    }
+    std::sort(g_held.begin(), g_held.end());
+}
+
+void setHeld(const std::vector<String>& keys) {
+    g_held.clear();
+    String out;
+    for (auto& k : keys) if (validKey(k)) { g_held.push_back(k); out += k + "\n"; }
+    std::sort(g_held.begin(), g_held.end());
+    g_heldLoaded = true;
+    if (!LittleFS.exists("/config")) LittleFS.mkdir("/config");
+    write(HELD, out);
+}
+bool isHeld(const String& key) { loadHeld(); return std::binary_search(g_held.begin(), g_held.end(), key); }
+size_t heldCount() { loadHeld(); return g_held.size(); }
+
+size_t flashCost(std::initializer_list<size_t> sizes) {
+    size_t blocks = 0;
+    for (size_t n : sizes) if (n) blocks += (n + 4095) / 4096 + 1;   // data blocks + metadata
+    return blocks * 4096;
+}
+
+// Settings, photos (~25 KB each), the held list and temporary files must always fit.
+static const size_t RESERVE = 256 * 1024;
+
+// When a flight was downloaded (epoch), from the start of its summary; 0 if unknown.
+static time_t downloadedAt(const String& key) {
+    File f = LittleFS.open(String(DIR) + "/" + key + ".json", "r");
+    if (!f) return 0;
+    char buf[200];
+    size_t n = f.read((uint8_t*)buf, sizeof(buf) - 1);
+    f.close();
+    buf[n] = 0;
+    const char* p = strstr(buf, "\"downloaded_at\": \"");
+    if (!p) return 0;
+    int y, mo, d, h, mi, se;
+    if (sscanf(p + 18, "%d-%d-%dT%d:%d:%dZ", &y, &mo, &d, &h, &mi, &se) != 6) return 0;
+    struct tm t = {};
+    t.tm_year = y - 1900; t.tm_mon = mo - 1; t.tm_mday = d; t.tm_hour = h; t.tm_min = mi; t.tm_sec = se;
+    return mktime(&t);      // the logger runs on UTC, so this is the UTC epoch
+}
+
+// Oldest first: by download time, then by key (flights with no clock first - they are old).
+static std::vector<String> keysOldestFirst() {
+    std::vector<std::pair<time_t, String>> v;
+    for (auto& k : listKeys()) v.push_back({downloadedAt(k), k});
+    std::sort(v.begin(), v.end(), [](const std::pair<time_t, String>& a, const std::pair<time_t, String>& b) {
+        return a.first != b.first ? a.first < b.first : a.second < b.second;
+    });
+    std::vector<String> out;
+    for (auto& p : v) out.push_back(p.second);
+    return out;
+}
+
+bool makeRoom(size_t need, String& summary) {
+    size_t want = need + RESERVE;
+    if (freeBytes() >= want) return true;
+    // 0. Leftovers of a flight whose summary was never written (a failed save before 1.2).
+    {
+        std::vector<String> orphans;
+        File d = LittleFS.open(DIR);
+        if (d) for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+            String n = f.name();
+            int slash = n.lastIndexOf('/');
+            if (slash >= 0) n = n.substring(slash + 1);
+            int dot = n.indexOf('.');
+            if (dot <= 0 || n.endsWith(".json")) continue;
+            if (!exists(n.substring(0, dot))) orphans.push_back(String(DIR) + "/" + n);
+        }
+        for (auto& p : orphans) { LittleFS.remove(p); Con.println("[store] removed leftover " + p); }
+    }
+    std::vector<String> keys = keysOldestFirst();
+    unsigned compacted = 0, rawGone = 0, logGone = 0, flightsGone = 0, unheld = 0;
+    auto enough = [&]() { return freeBytes() >= want; };
+    auto say = [&](const String& what) { Con.println("[store] making room: " + what); };
+
+    // 1. Compress old uncompressed files (frees about three quarters of each).
+    for (auto& k : keys) {
+        for (const char* part : {"raw", "csv"}) {
+            if (enough()) break;
+            if (compactOne(k, part)) { compacted++; say("compressed " + k + "." + part); }
+        }
+        if (enough()) break;
+    }
+    // 2-4: flights the phone holds - raw dumps, then logs, then summaries; oldest first.
+    // 5-7: the same for flights the phone hasn't got (last resort).
+    for (int pass = 0; pass < 2 && !enough(); ++pass) {
+        bool wantHeld = (pass == 0);
+        for (int step = 0; step < 3 && !enough(); ++step) {
+            for (auto& k : keys) {
+                if (enough()) break;
+                if (isHeld(k) != wantHeld) continue;
+                if (step == 0 && hasPart(k, "raw")) { removePart(k, "raw"); rawGone++; say(k + " raw dump removed"); }
+                else if (step == 1 && hasPart(k, "csv")) { removePart(k, "csv"); logGone++; say(k + " log removed"); }
+                else if (step == 2 && exists(k)) { removeFlight(k); flightsGone++; say(k + " removed"); }
+                else continue;
+                if (!wantHeld) unheld++;
+            }
+        }
+    }
+    summary = "";
+    auto add = [&](unsigned n, const char* what) {
+        if (!n) return;
+        if (summary.length()) summary += ", ";
+        summary += String(n) + " " + what;
+    };
+    add(compacted, "old files compressed");
+    add(rawGone, "old raw dumps removed");
+    add(logGone, "old logs removed");
+    add(flightsGone, "old flights removed");
+    if (unheld) summary += String(" (") + unheld + " not yet on a phone)";
+    return enough();
+}
+
+int compactOld(int maxFiles) {
+    int n = 0;
+    for (auto& k : keysOldestFirst()) {
+        for (const char* part : {"raw", "csv"}) {
+            if (n >= maxFiles) return n;
+            if (compactOne(k, part)) n++;
+        }
+    }
+    return n;
+}
+
+String storeJson() {
+    unsigned flights = 0, full = 0, logOnly = 0, summaryOnly = 0, plain = 0;
+    for (auto& k : listKeys()) {
+        flights++;
+        bool r = hasPart(k, "raw"), c = hasPart(k, "csv");
+        if (r && c) full++; else if (c) logOnly++; else summaryOnly++;
+        if (LittleFS.exists(partPath(k, "raw", false)) || LittleFS.exists(partPath(k, "csv", false))) plain++;
+    }
+    String j = "{\"total_kb\":" + String((unsigned)(totalBytes() / 1024));
+    j += ",\"free_kb\":" + String((unsigned)(freeBytes() / 1024));
+    j += ",\"flights\":" + String(flights) + ",\"full\":" + String(full) + ",\"log_only\":" + String(logOnly);
+    j += ",\"summary_only\":" + String(summaryOnly) + ",\"held\":" + String((unsigned)heldCount());
+    j += ",\"plain\":" + String(plain) + "}";
+    return j;
+}
 
 String readText(const String& path) {
     File f = LittleFS.open(path, "r");

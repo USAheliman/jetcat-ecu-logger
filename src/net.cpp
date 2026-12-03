@@ -9,6 +9,9 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <esp_ota_ops.h>
+#include <mbedtls/base64.h>
+#include <string>
+#include <vector>
 
 #include "ble_bridge.h"
 #include "config.h"
@@ -151,6 +154,7 @@ static void hStatus() {
     j += "\"flights\":" + String((unsigned)store::listKeys().size()) + ",";
     j += "\"flash_used_kb\":" + String((unsigned)(store::usedBytes() / 1024)) + ",";
     j += "\"flash_total_kb\":" + String((unsigned)(store::totalBytes() / 1024)) + ",";
+    j += "\"flash_free_kb\":" + String((unsigned)(store::freeBytes() / 1024)) + ",";
     j += "\"wifi\":{\"ssid\":\"" + jsonEsc(wifiSsid) + "\",\"connected\":" +
          String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",\"ip\":\"" + ip() + "\",\"rssi\":" +
          String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0) + "},";
@@ -194,11 +198,54 @@ static void hFlightJson() {
 static void hFlightCsv() {
     String key = g_router.arg("key");
     if (!store::validKey(key)) { sendErr(400, "bad key"); return; }
-    String f = store::readText("/flights/" + key + ".csv");
-    if (!f.length()) { sendErr(404, "no log for this flight"); return; }
+    std::string f;
+    if (!store::readPart(key, "csv", f) || f.empty()) {
+        // Rolling store: an old flight's log is removed from the logger once the phone app has it.
+        sendErr(404, store::exists(key) && store::isHeld(key)
+                         ? "this flight's log was moved off the logger to make room - it is in the phone app"
+                         : "no log for this flight");
+        return;
+    }
     g_router.sendHeader("Content-Disposition", "attachment; filename=\"" + key + ".csv\"");
-    g_router.send(200, "text/csv", f);
+    g_router.sendBytes(200, "text/csv", (const uint8_t*)f.data(), f.size());
 }
+
+// GET /api/flight.gz?key=K&part=csv|raw -> the part as gzip, base64-encoded (text, so it
+// crosses Bluetooth like the photos do). The phone app copies flights this way: about a
+// quarter of the bytes of the plain CSV, and the raw dump too.
+static void hFlightGz() {
+    String key = g_router.arg("key"), part = g_router.arg("part");
+    if (!store::validKey(key) || (part != "csv" && part != "raw")) { sendErr(400, "bad key or part"); return; }
+    std::string z;
+    if (!store::readPartGz(key, part.c_str(), z) || z.empty()) { sendErr(404, "not on the logger"); return; }
+    size_t olen = 0;
+    mbedtls_base64_encode(nullptr, 0, &olen, (const unsigned char*)z.data(), z.size());
+    std::string b64(olen, '\0');
+    if (mbedtls_base64_encode((unsigned char*)&b64[0], olen, &olen, (const unsigned char*)z.data(), z.size()) != 0) {
+        sendErr(500, "encode failed"); return;
+    }
+    b64.resize(olen);
+    g_router.sendBytes(200, "text/plain", (const uint8_t*)b64.data(), b64.size());
+}
+
+// POST /api/held, body ["3934-0555","3934-0556",...]: every flight the phone app holds in
+// full. Replaces the previous list. The rolling store removes those flights first.
+static void hHeld() {
+    String b = g_router.body();
+    std::vector<String> keys;
+    int i = 0;
+    while ((i = b.indexOf('"', i)) >= 0) {
+        int e = b.indexOf('"', i + 1);
+        if (e < 0) break;
+        String k = b.substring(i + 1, e);
+        if (store::validKey(k)) keys.push_back(k);
+        i = e + 1;
+    }
+    store::setHeld(keys);
+    sendJson("{\"ok\":true,\"held\":" + String((unsigned)keys.size()) + "}");
+}
+
+static void hStore() { sendJson(store::storeJson()); }
 
 static void hDelete() {
     String key = g_router.arg("key");
@@ -212,9 +259,9 @@ static void hDelete() {
 static void hFlightRaw() {
     String key = g_router.arg("key");
     if (!store::validKey(key)) { sendErr(400, "bad key"); return; }
-    String f = store::readText("/flights/" + key + ".raw");
-    if (!f.length()) { sendErr(404, "no raw dump for this flight"); return; }
-    g_router.send(200, "text/plain", f);
+    std::string f;
+    if (!store::readPart(key, "raw", f) || f.empty()) { sendErr(404, "no raw dump for this flight"); return; }
+    g_router.sendBytes(200, "text/plain", (const uint8_t*)f.data(), f.size());
 }
 
 static void hHelis() { sendJson(store::helisJson()); }
@@ -434,6 +481,9 @@ void begin() {
     onRoute("/api/flight.json", HTTP_GET, hFlightJson);
     onRoute("/api/flight.csv", HTTP_GET, hFlightCsv);
     onRoute("/api/flight.raw", HTTP_GET, hFlightRaw);
+    onRoute("/api/flight.gz", HTTP_GET, hFlightGz);
+    onRoute("/api/held", HTTP_POST, hHeld);
+    onRoute("/api/store.json", HTTP_GET, hStore);
     onRoute("/api/delete", HTTP_POST, hDelete);
     onRoute("/api/helis.json", HTTP_GET, hHelis);
     onRoute("/api/heliinfo.json", HTTP_GET, hHeliInfo);

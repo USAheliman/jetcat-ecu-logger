@@ -24,6 +24,7 @@
 #include "net.h"
 #include "rtc_clock.h"
 #include "store.h"
+#include "gz.h"
 #include "xlo_parse.h"
 #include <HTTPClient.h>
 #include <WiFi.h>
@@ -197,18 +198,45 @@ static bool saveFlight(const String& key, bool clockOk, time_t now, long sysTime
     }
     j += "  }\n}\n";
 
-    String base = "/flights/" + key;
-    bool ok = true;
-    if (len > 0) ok &= store::write(base + ".raw", (const uint8_t*)rawBuf, len);
-    if (!parsed.runs.empty()) {
-        std::string csv = runToCsv(parsed.runs.back());
-        ok &= store::write(base + ".csv", (const uint8_t*)csv.data(), csv.size());
+    // Compress the raw dump and the log first (each checked by decompressing it again; if that
+    // fails it is stored uncompressed), so the room needed is known, then make that room
+    // (rolling store: oldest flights the phone already holds go first), then write.
+    // rawBuf == nullptr (reparse): the stored raw dump is left as it is.
+    std::string rawZ, csvZ, csv;
+    bool rawGz = false, csvGz = false;
+    if (rawBuf && len > 0) {
+        rawGz = gz::compressChecked((const uint8_t*)rawBuf, len, rawZ);
+        if (!rawGz) { rawZ.assign(rawBuf, len); Con.println("[dl] raw dump compression failed - stored uncompressed"); }
     }
-    ok &= store::write(base + ".json", j);   // written last: its presence marks a complete flight
-    if (!ok) { g_lastResult = "flash write failed for " + key; return false; }
+    if (!parsed.runs.empty()) {
+        csv = runToCsv(parsed.runs.back());
+        csvGz = gz::compressChecked((const uint8_t*)csv.data(), csv.size(), csvZ);
+        if (!csvGz) { csvZ = csv; Con.println("[dl] log compression failed - stored uncompressed"); }
+    }
+    String made;
+    size_t need = store::flashCost({rawZ.size(), csvZ.size(), (size_t)j.length()}) + 2 * 4096;   // + temp files
+    if (!store::makeRoom(need, made)) Con.println("[dl] could not free enough room - trying anyway");
+    if (made.length()) Con.println("[dl] made room: " + made);
 
-    g_lastResult = "saved " + key + " (log " + logStatus + ", " + String((unsigned)parsed.rowCount) + " rows)";
+    bool ok = true;
+    if (rawZ.size()) ok &= store::writePartPrepared(key, "raw", rawZ, rawGz);
+    if (csvZ.size()) ok &= store::writePartPrepared(key, "csv", csvZ, csvGz);
+    ok &= store::write("/flights/" + key + ".json", j);   // written last: its presence marks a complete flight
+    if (!ok) {
+        if (rawBuf) { store::removePart(key, "raw"); store::removePart(key, "csv"); }   // no half flight left behind
+        g_lastResult = "flash write failed for " + key;
+        return false;
+    }
+
+    g_lastResult = "saved " + key + " (log " + logStatus + ", " + String((unsigned)parsed.rowCount) + " rows";
+    if (rawBuf && len > 0) g_lastResult += ", stored " + String((unsigned)((rawZ.size() + csvZ.size() + 512) / 1024)) + " KB";
+    g_lastResult += ")";
+    if (made.length()) g_lastResult += "; made room: " + made;
     Con.println("[dl] " + g_lastResult);
+    if (rawBuf) {        // a new download: tidy a few flights saved uncompressed by older firmware
+        int n = store::compactOld(6);
+        if (n) Con.printf("[store] compressed %d older files\n", n);
+    }
     return true;
 }
 
@@ -359,8 +387,11 @@ static time_t parseIso(const String& t) {
 static bool reparseFlight(const String& key) {
     String j = store::readText("/flights/" + key + ".json");
     if (!j.length()) { Con.println("[reparse] " + key + ": not found"); return false; }
-    String raw = store::readText("/flights/" + key + ".raw");
-    if (!raw.length()) { Con.println("[reparse] " + key + ": no raw dump stored - left as it is"); return false; }
+    std::string raw;
+    if (!store::readPart(key, "raw", raw) || raw.empty()) {
+        Con.println("[reparse] " + key + ": no raw dump stored (or it can't be read) - left as it is");
+        return false;
+    }
     XloResult parsed = parseXlo(raw.c_str(), raw.length());
     if (parsed.rowCount == 0 || parsed.badLines > 0) {
         Con.printf("[reparse] %s: log parse failed (%u rows, %u bad) - left as it is\n", key.c_str(),
@@ -439,9 +470,12 @@ static void pullFrom(String host) {
             failed++; continue;
         }
         String p = "/flights/" + key;
+        String made;
+        store::makeRoom(store::flashCost({raw.length() / 4, csv.length() / 4, json.length()}) + 8192, made);
+        if (made.length()) Con.println("[pull] made room: " + made);
         bool ok = true;
-        if (okR) ok &= store::write(p + ".raw", raw);
-        if (okC) ok &= store::write(p + ".csv", csv);
+        if (okR) ok &= store::writePart(key, "raw", (const uint8_t*)raw.c_str(), raw.length());
+        if (okC) ok &= store::writePart(key, "csv", (const uint8_t*)csv.c_str(), csv.length());
         ok &= store::write(p + ".json", json);    // last: its presence marks a complete flight
         if (!ok) { store::removeFlight(key); Con.println("[pull] " + key + " flash write FAILED"); failed++; continue; }
         Con.printf("[pull] %s copied (summary %u B, last run %u B, raw %s)\n", key.c_str(),
@@ -479,6 +513,8 @@ static void printHelp() {
         "  json <key>        print a flight's summary\n"
         "  csv <key>         print a flight's last run as CSV\n"
         "  raw <key>         print the raw XLO dump\n"
+        "  store             memory use: flights complete, trimmed, held by the phone\n"
+        "  compact           compress flights saved uncompressed by older firmware\n"
         "  rm <key>          delete one flight\n"
         "  rmall YES         delete all flights\n"
         "  time <epoch>      set the clock (UTC seconds), e.g. from https://www.epochconverter.com\n"
@@ -505,16 +541,32 @@ static void handleCommand(String line) {
     if (cmd == "help") printHelp();
     else if (cmd == "status") {
         const char* st[] = {"Idle", "Download", "Saved", "Fault"};
-        Con.printf("state: %s\nlast: %s\nclock: %s\nflash: %u / %u KB\nflights: %u\n",
+        Con.printf("state: %s\nlast: %s\nclock: %s\nflash: %u / %u KB used\nflights: %u\n",
                       st[(int)state], g_lastResult.c_str(),
                       clockValid() ? isoTime(time(nullptr)).c_str() : "not set",
                       (unsigned)(store::usedBytes() / 1024), (unsigned)(store::totalBytes() / 1024),
                       (unsigned)store::listKeys().size());
     }
     else if (cmd == "ls") { for (auto& k : store::listKeys()) Con.println(k); }
-    else if (cmd == "json" || cmd == "csv" || cmd == "raw") {
-        if (!store::printFile("/flights/" + arg + "." + cmd, Con)) Con.println("not found");
+    else if (cmd == "json") {
+        if (!store::printFile("/flights/" + arg + ".json", Con)) Con.println("not found");
         Con.println();
+    }
+    else if (cmd == "csv" || cmd == "raw") {
+        std::string t;
+        if (!store::validKey(arg) || !store::readPart(arg, cmd.c_str(), t)) Con.println("not found");
+        else { Con.write((const uint8_t*)t.data(), t.size()); Con.println(); }
+    }
+    else if (cmd == "store") {
+        Con.println(store::storeJson());
+        Con.println("full = log + raw dump on the logger; log_only = raw dump removed to make room;");
+        Con.println("summary_only = log removed too; held = flights the phone app says it has;");
+        Con.println("plain = flights still stored uncompressed (older firmware) - 'compact' compresses them");
+    }
+    else if (cmd == "compact") {
+        int total = 0, n;
+        while ((n = store::compactOld(10)) > 0) { total += n; power::noteActivity(); Con.printf("[store] %d files compressed...\n", total); }
+        Con.printf("[store] done: %d files compressed, %u KB free\n", total, (unsigned)(store::freeBytes() / 1024));
     }
     else if (cmd == "rm") Con.println(store::removeFlight(arg) ? "deleted" : "not found");
     else if (cmd == "rmall") {
