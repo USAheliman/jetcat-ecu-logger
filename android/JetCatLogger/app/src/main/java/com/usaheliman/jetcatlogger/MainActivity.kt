@@ -8,8 +8,10 @@
 //     phone on the way past;
 //   - logger not connected: the request is answered from the copies on the phone, so
 //     Fleet, Flights and Trends still work.
-// After each connection every flight the phone hasn't got is copied, and new flights are
-// queued for OneDrive (OneDrive.kt), uploaded whenever the phone has a connection.
+// After each connection every flight the phone hasn't got is copied (summary, log and the raw
+// ECU dump), the logger is told which flights the phone now holds (so its rolling store can
+// remove those first when it runs out of room), and a backup is made (Backups.kt). New flights
+// are also queued for OneDrive (OneDrive.kt) if the owner signed in.
 //
 // The shim and the WebView handling follow Malcolm's RXV2App MainActivity (GPL-3.0-or-later,
 // used with his permission). GPL-3.0-or-later.
@@ -49,6 +51,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
+    companion object { const val SHARED_ACTION = "com.usaheliman.jetcatlogger.BACKUP_SHARED" }
     // Photo picker for <input type=file> on the pages (heli photos): a WebView needs this.
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val pickFile = registerForActivityResult(
@@ -56,10 +59,20 @@ class MainActivity : AppCompatActivity() {
         fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res.resultCode, res.data))
         fileCallback = null
     }
+    // Backups: "Save backup to…" (a file the owner places) and "Restore backup" (a file they pick).
+    private val saveBackupDoc = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) Thread { saveBackupTo(uri) }.start()
+    }
+    private val openBackupDoc = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) Thread { restoreFrom(uri) }.start()
+    }
     private val ORIGIN = "https://jetcat.logger"
     private lateinit var ble: LoggerBle
     private lateinit var store: FlightStore
     private lateinit var drive: OneDrive
+    private lateinit var backups: Backups
     private lateinit var root: FrameLayout
     private var webView: WebView? = null
     private var statusText: TextView? = null
@@ -77,6 +90,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         store = FlightStore(this)
         drive = OneDrive(this, BuildConfig.ONEDRIVE_CLIENT_ID)
+        backups = Backups(store, runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?")
+        // Fingerprint files from before this version, and back up anything not yet backed up.
+        Thread { runCatching { backups.backupIfChanged() }; runOnUiThread { pageRefresh() } }.start()
         ble = LoggerBle(this)
         updates = Updates(this, ble, ::bleSync,
             js = { code -> runOnUiThread { webView?.evaluateJavascript(code, null) } },
@@ -90,6 +106,8 @@ class MainActivity : AppCompatActivity() {
             v.setPadding(b.left, b.top, b.right, b.bottom)
             WindowInsetsCompat.CONSUMED
         }
+        androidx.core.content.ContextCompat.registerReceiver(this, sharedReceiver,
+            android.content.IntentFilter(SHARED_ACTION), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         ble.onFound = { listAdapter?.submit(it) }
         ble.onState = { s -> onBleState(s) }
         showHome()
@@ -111,8 +129,14 @@ class MainActivity : AppCompatActivity() {
         updates.resumePending()        // back from allowing app installs
     }
 
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(sharedReceiver) }
+        super.onDestroy()
+    }
+
     override fun onPause() {
         super.onPause()
+        runCatching { store.flush() }
         ble.appInForeground = false
         if (webView == null) ble.stopScan()
     }
@@ -294,6 +318,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(w)
         w.loadUrl("$ORIGIN/")
+        w.postDelayed({ maybeRemind() }, 2500)
     }
 
     private fun resolveJs(id: Int, code: Int, type: String, body: ByteArray) = runOnUiThread {
@@ -335,14 +360,29 @@ class MainActivity : AppCompatActivity() {
                         }
                         m == "GET" && path == "/api/flight.csv" ->
                             uri.getQueryParameter("key")?.let { store.putCsv(it, r.body) }
-                        m == "GET" && path == "/api/heliinfo.json" -> store.putHeliInfo(JSONObject(String(r.body)))
-                        m == "POST" && path == "/api/heliinfo" -> store.putHeliInfo(JSONObject(String(r.body)))
-                        m == "POST" && path == "/api/photo" && uri.getQueryParameter("delete") == "1" ->
-                            store.putHeliInfo(JSONObject(String(r.body)))
+                        m == "GET" && path == "/api/heliinfo.json" -> {
+                            store.putHeliInfo(JSONObject(String(r.body))); out = json(store.heliInfo())
+                        }
+                        m == "POST" && path == "/api/heliinfo" ->
+                            store.putHeliInfo(JSONObject(String(r.body)), uri.getQueryParameter("serial"))
+                        m == "POST" && path == "/api/photo" && uri.getQueryParameter("delete") == "1" -> {
+                            val serial = uri.getQueryParameter("serial") ?: ""
+                            store.putHeliInfo(JSONObject(String(r.body)), serial); store.removePhoto(serial)
+                        }
                         m == "GET" && path == "/api/photo" ->
                             uri.getQueryParameter("serial")?.let { store.putPhoto(it, r.body) }
                         else -> {}
                     }
+                }
+                // Deleting a flight removes the phone's copy too (and it is not copied back).
+                if (m == "POST" && path == "/api/delete" && code < 500) {
+                    val key = uri.getQueryParameter("key") ?: ""
+                    if (store.deleteFlight(key) || code == 200) { resolveJs(id, 200, "application/json", json(JSONObject().put("ok", true))); return@request }
+                }
+                // Rolling store: the logger may no longer have an old flight's log, or a photo of a
+                // model restored from a backup - the phone's copy answers instead.
+                if (code == 404 && m == "GET" && (path == "/api/flight.csv" || path == "/api/photo")) {
+                    answerFromPhone(id, m, path, uri); return@request
                 }
                 resolveJs(id, code, r.contentType.ifEmpty { "application/json" }, out)
             }
@@ -372,6 +412,10 @@ class MainActivity : AppCompatActivity() {
             method == "GET" && path == "/api/console" -> resolveJs(id, 200, j,
                 json(JSONObject().put("first", 0).put("next", 0).put("total", 0).put("text", "(logger not connected)\n")))
             method == "POST" && path == "/api/time" -> resolveJs(id, 200, j, json(JSONObject().put("ok", true)))
+            method == "POST" && path == "/api/delete" -> {
+                store.deleteFlight(uri.getQueryParameter("key") ?: "")
+                resolveJs(id, 200, j, json(JSONObject().put("ok", true)))
+            }
             else -> resolveJs(id, 503, j, json(JSONObject().put("error",
                 "the logger isn't connected - showing the flights on this phone")))
         }
@@ -382,7 +426,7 @@ class MainActivity : AppCompatActivity() {
         val fresh = ArrayList<String>()
         for (i in 0 until arr.length()) {
             val f = arr.optJSONObject(i) ?: continue
-            val key = f.optString("key"); if (key.isEmpty()) continue
+            val key = f.optString("key"); if (key.isEmpty() || store.isDeleted(key)) continue
             val old = store.json(key)
             if (old == null) fresh.add(key)
             else if (old.optJSONObject("last_run")?.toString() != f.optJSONObject("last_run")?.toString()) {
@@ -396,10 +440,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ── Sync after connecting ───────────────────────────────────────
-    private fun bleSync(method: String, path: String): Pair<Int, ByteArray>? {
+    private fun bleSync(method: String, path: String, body: ByteArray? = null): Pair<Int, ByteArray>? {
         val latch = CountDownLatch(1)
         var out: Pair<Int, ByteArray>? = null
-        ble.request(method, path, emptyMap(), null) { res ->
+        ble.request(method, path, if (body != null) mapOf("Content-Type" to "application/json") else emptyMap(), body) { res ->
             res.getOrNull()?.let { out = (if (it.code == 0) 200 else it.code) to it.body }
             latch.countDown()
         }
@@ -434,21 +478,123 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+                // Firmware 1.2+ sends logs compressed, the raw ECU dump too, and runs the rolling store.
+                val rolling = bleSync("GET", "/api/store.json")?.first == 200
                 var copied = 0
+                val loggerKeys = ArrayList<String>()
                 for (i in 0 until arr.length()) {
                     if (!connected) break
                     val key = arr.optJSONObject(i)?.optString("key") ?: continue
-                    if (store.hasCsv(key)) continue
-                    val csv = bleSync("GET", "/api/flight.csv?key=" + Uri.encode(key)) ?: continue
-                    if (csv.first == 200 && csv.second.isNotEmpty()) {
-                        store.putCsv(key, csv.second); drive.queue("csv:$key"); copied++
+                    if (!store.safeKey(key)) continue
+                    loggerKeys.add(key)
+                    if (store.isDeleted(key)) {          // deleted on the phone while the logger was off
+                        bleSync("POST", "/api/delete?key=" + Uri.encode(key)); continue
+                    }
+                    if (!store.hasCsv(key) && !store.isAbsent(key, "csv")) {
+                        val csv = if (rolling) fetchGz(key, "csv")?.let { gunzip(it) } else null
+                        val got = csv ?: bleSync("GET", "/api/flight.csv?key=" + Uri.encode(key))?.let { r ->
+                            if (r.first == 404) store.markAbsent(key, "csv")
+                            if (r.first == 200 && r.second.isNotEmpty()) r.second else null
+                        }
+                        if (got != null) { store.putCsv(key, got); drive.queue("csv:$key"); copied++ }
+                    }
+                    if (rolling && !store.hasRaw(key) && !store.isAbsent(key, "raw") && connected) {
+                        fetchGz(key, "raw")?.let { z -> if (gunzip(z) != null) store.putRaw(key, z) }
                     }
                 }
+                // Tell the logger which of its flights the phone now holds in full.
+                if (rolling && connected) {
+                    val held = JSONArray()
+                    loggerKeys.filter { store.holds(it) }.forEach { held.put(it) }
+                    bleSync("POST", "/api/held", held.toString().toByteArray())
+                }
+                store.flush()
                 if (copied > 0) { drive.queue("xlsx"); runOnUiThread { toast("$copied new flight(s) copied to the phone") } }
                 uploadInBackground()
+                val b = runCatching { backups.backupIfChanged() }.getOrNull()
+                runOnUiThread {
+                    if (b != null && !b.ok) toast("Backup not made: ${b.message}")
+                    pageRefresh()
+                    maybeRemind()
+                }
             } catch (e: Exception) {
             } finally { syncing = false }
         }.start()
+    }
+
+    /** GET /api/flight.gz: a flight's log or raw dump as gzip (sent as base64). null if the
+     *  logger hasn't got it (then it is remembered as absent) or the transfer failed. */
+    private fun fetchGz(key: String, part: String): ByteArray? {
+        val r = bleSync("GET", "/api/flight.gz?key=" + Uri.encode(key) + "&part=" + part) ?: return null
+        if (r.first == 404) { store.markAbsent(key, part); return null }
+        if (r.first != 200) return null
+        return runCatching { Base64.decode(r.second, Base64.DEFAULT) }.getOrNull()
+    }
+    private fun gunzip(z: ByteArray): ByteArray? =
+        runCatching { java.util.zip.GZIPInputStream(z.inputStream()).use { it.readBytes() } }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    // ── Backups ─────────────────────────────────────────────────────
+    private fun pageRefresh() { webView?.evaluateJavascript("if(window.onBackupChanged)onBackupChanged()", null) }
+
+    /** After 20 new flights or 30 days: ask the owner to copy the flights off the phone. */
+    private var reminderShown = false
+    private fun maybeRemind() {
+        if (reminderShown || webView == null || isFinishing) return
+        val text = runCatching { backups.reminderText() }.getOrNull() ?: return
+        reminderShown = true
+        AlertDialog.Builder(this).setTitle("Copy your flights off this phone")
+            .setMessage("$text\n\nIf this phone is lost or broken, a backup saved somewhere else (Google Drive, OneDrive, iCloud, email, a PC...) is the only way to get them back.")
+            .setPositiveButton("Share backup") { _, _ -> shareBackup() }
+            .setNeutralButton("Save to…") { _, _ -> saveBackup() }
+            .setNegativeButton("Later") { _, _ -> backups.snooze(3) }
+            .setOnCancelListener { backups.snooze(1) }
+            .show()
+    }
+
+    private fun shareBackup() = Thread {
+        val f = runCatching { backups.exportCopy(File(cacheDir, "exports")) }.getOrNull()
+        runOnUiThread {
+            if (f == null) { toast(backups.status().optString("problem").ifEmpty { "No backup to share yet" }); return@runOnUiThread }
+            runCatching {
+                val u = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/zip"; putExtra(Intent.EXTRA_STREAM, u)
+                    putExtra(Intent.EXTRA_SUBJECT, f.nameWithoutExtension)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                // Told which app the owner picked, so "last copied" is only set when they chose one.
+                val pi = android.app.PendingIntent.getBroadcast(this, 7, Intent(SHARED_ACTION).setPackage(packageName),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE)
+                startActivity(Intent.createChooser(send, "Copy the backup to…", pi.intentSender))
+            }.onFailure { toast("Could not share: ${it.message}") }
+        }
+    }.start()
+
+    private fun saveBackup() {
+        val name = "JetCatLogger-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.UK).format(Date()) + ".zip"
+        runCatching { saveBackupDoc.launch(name) }.onFailure { toast("No app to save files with") }
+    }
+    private fun saveBackupTo(uri: Uri) {
+        val f = runCatching { backups.exportCopy(File(cacheDir, "exports")) }.getOrNull()
+        val ok = f != null && runCatching {
+            contentResolver.openOutputStream(uri, "w")!!.use { o -> f.inputStream().use { it.copyTo(o) } }
+        }.isSuccess
+        if (ok) backups.markCopied("saved")
+        runOnUiThread { toast(if (ok) "Backup saved" else "Could not save the backup"); pageRefresh() }
+    }
+    private fun restoreFrom(uri: Uri) {
+        runOnUiThread { toast("Reading the backup…") }
+        val r = runCatching { contentResolver.openInputStream(uri)!!.use { backups.restore(it) } }
+            .getOrElse { Backups.RestoreResult(false, "Could not read that file: ${it.message}") }
+        runOnUiThread {
+            AlertDialog.Builder(this).setTitle(if (r.ok) "Restore backup" else "Restore failed")
+                .setMessage(r.message).setPositiveButton("OK", null).show()
+            webView?.evaluateJavascript("if(window.reloadAll)reloadAll()", null)
+            pageRefresh()
+        }
+    }
+    private val sharedReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context?, i: Intent?) { backups.markCopied("shared"); pageRefresh() }
     }
 
     private fun uploadInBackground(manual: Boolean = false) {
@@ -529,6 +675,22 @@ class MainActivity : AppCompatActivity() {
             if (!connected) { runOnUiThread { toast("Connect to the logger first.") }; return }
             updates.installFirmware(tag, board)
         }
+        // Backups (Settings page).
+        @JavascriptInterface fun backupStatus(): String = runCatching { backups.status().toString() }.getOrDefault("{}")
+        @JavascriptInterface fun backupShare() = shareBackup()
+        @JavascriptInterface fun backupSave() = runOnUiThread { saveBackup() }
+        @JavascriptInterface fun backupRestore() = runOnUiThread {
+            runCatching { openBackupDoc.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
+                .onFailure { toast("No app to pick a file with") }
+        }
+        @JavascriptInterface fun backupNow() { Thread {
+            val r = runCatching { backups.backupIfChanged(force = true) }.getOrElse { Backups.Result(false, false, it.message ?: "failed") }
+            runOnUiThread { toast(r.message); pageRefresh() }
+        }.start() }
+        @JavascriptInterface fun backupAccept() { Thread {
+            val r = runCatching { backups.acceptCurrentFiles() }.getOrElse { Backups.Result(false, false, it.message ?: "failed") }
+            runOnUiThread { toast(r.message); pageRefresh() }
+        }.start() }
         /** The pages' CSV exports: a WebView can't download, so hand the file to the share sheet. */
         @JavascriptInterface fun saveFile(name: String, text: String) =
             shareFile(name, text.toByteArray(), "text/csv")

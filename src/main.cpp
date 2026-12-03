@@ -678,6 +678,14 @@ void setup() {
 
     Con.printf("\nJetCat ECU Logger (fw %s). Flash %s, buffer %s. Type help.\n", FW,
                   fsOk ? "ok" : "FAILED", xloBuf ? "ok" : "FAILED");
+    {   // the ROM compressor, checked once per start (a failure only means logs are stored uncompressed)
+        String t;
+        for (int i = 0; i < 200; ++i) t += String(i) + ",1234.5,-7," + String(i * 37 % 1000) + "\n";
+        std::string z;
+        bool ok = gz::compressChecked((const uint8_t*)t.c_str(), t.length(), z);
+        Con.printf("[store] compression %s (%u -> %u bytes), %u KB free\n", ok ? "ok" : "FAILED - logs will be stored uncompressed",
+                   (unsigned)t.length(), (unsigned)z.size(), (unsigned)(store::freeBytes() / 1024));
+    }
     if (cfg::HAS_BATTERY) {
         int mv = power::batteryMv();
         Con.printf("[power] woke by %s, battery %s\n", power::wakeReason(),
