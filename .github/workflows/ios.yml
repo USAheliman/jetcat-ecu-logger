@@ -1,0 +1,22 @@
+# iPhone app: unit tests of the core (flight store, backups, zip) and an UNSIGNED build
+# (.ipa) on GitHub's Mac runner - no Mac needed at home. The .ipa goes on the "ios-latest"
+# pre-release; install it with Sideloadly on a Windows PC or Mac using a free Apple ID
+# (it then runs for 7 days; re-install from Sideloadly to renew).
+name: iPhone app
+
+on:
+  push:
+    paths: [ "ios/**", "data/index.html", ".github/workflows/ios.yml" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  core-tests:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests (flight store, backups, zip)
+        working-directory: ios/Core
+        run: swift test
