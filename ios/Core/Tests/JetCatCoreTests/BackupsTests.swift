@@ -174,11 +174,16 @@ final class BackupsTests: XCTestCase {
         let s = store(), b = backups(s)
         addFlight(s, "3934-0001")
         XCTAssertTrue(b.backupIfChanged().made)
-        var bytes = try! Data(contentsOf: b.file("daily"))
-        let i = bytes.count / 3; bytes[i] ^= 0x55
+        let good = try! Data(contentsOf: b.file("daily"))
         let s2 = store(), b2 = backups(s2)
-        XCTAssertFalse(b2.restore(bytes).ok)
-        XCTAssertEqual(s2.count(), 0)
+        // damage the stored data of a flight file, then of the README
+        for name in ["flights/3934-0001.raw.gz", "README.txt"] {
+            var bytes = good
+            let e = ZipReader(good)!.entries[name]!
+            bytes[e.dataStart + e.csize / 2] ^= 0x55
+            XCTAssertFalse(b2.restore(bytes).ok, name)
+            XCTAssertEqual(s2.count(), 0)
+        }
         XCTAssertFalse(b2.restore(Data("hello".utf8)).ok)
     }
 

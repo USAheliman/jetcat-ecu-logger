@@ -272,10 +272,12 @@ final class Backups {
             guard let info = JSON.dict(z.read(Self.info)) else { return RestoreResult(ok: false, message: "That isn't a JetCat Logger backup file.") }
             var files: [String: Data] = [:]
             var damaged: [String] = []
+            // Every entry must read with its own CRC, README included (as Android's reader does).
+            for name in z.names where z.read(name) == nil { damaged.append(name) }
             for (rel, v) in info["files"] as? JSONDict ?? [:] {
                 guard !rel.contains(".."), !rel.hasPrefix("/") else { continue }
                 if let b = z.read(rel), FlightStore.sha256(b) == ((v as? JSONDict)?["sha256"] as? String ?? "") { files[rel] = b }
-                else { damaged.append(rel) }
+                else if !damaged.contains(rel) { damaged.append(rel) }
             }
             if !damaged.isEmpty {
                 return RestoreResult(ok: false, message: "The backup file is damaged (\(damaged.count) files don't match, e.g. \(damaged.sorted()[0])). Nothing was changed - try another backup.")
