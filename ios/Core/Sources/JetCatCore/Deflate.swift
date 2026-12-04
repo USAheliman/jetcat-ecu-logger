@@ -58,6 +58,12 @@ enum Deflate {
         return out
     }
 
+    private static func le32(_ d: Data, _ i: Int) -> UInt32 {
+        var v: UInt32 = 0
+        for k in 0..<4 { v |= UInt32(d[i + k]) << UInt32(8 * k) }
+        return v
+    }
+
     static func isGzip(_ d: Data) -> Bool {
         d.count >= 18 && d[d.startIndex] == 0x1f && d[d.startIndex + 1] == 0x8b && d[d.startIndex + 2] == 8
     }
@@ -68,14 +74,18 @@ enum Deflate {
         guard isGzip(d) else { return nil }
         let flg = d[3]
         var p = 10
-        if flg & 4 != 0 { guard p + 2 <= d.count else { return nil }; p += 2 + Int(d[p]) + Int(d[p + 1]) << 8 }
+        if flg & 4 != 0 {
+            guard p + 2 <= d.count else { return nil }
+            let xlen: Int = Int(d[p]) | (Int(d[p + 1]) << 8)
+            p += 2 + xlen
+        }
         if flg & 8 != 0 { while p < d.count && d[p] != 0 { p += 1 }; p += 1 }
         if flg & 16 != 0 { while p < d.count && d[p] != 0 { p += 1 }; p += 1 }
         if flg & 2 != 0 { p += 2 }
         guard p + 8 <= d.count else { return nil }
         let t = d.count - 8
-        let crc = UInt32(d[t]) | UInt32(d[t + 1]) << 8 | UInt32(d[t + 2]) << 16 | UInt32(d[t + 3]) << 24
-        let size = Int(UInt32(d[t + 4]) | UInt32(d[t + 5]) << 8 | UInt32(d[t + 6]) << 16 | UInt32(d[t + 7]) << 24)
+        let crc = le32(d, t)
+        let size = Int(le32(d, t + 4))
         guard let out = decompress(d.subdata(in: p..<t), size: size), crc32(out) == crc else { return nil }
         return out
     }

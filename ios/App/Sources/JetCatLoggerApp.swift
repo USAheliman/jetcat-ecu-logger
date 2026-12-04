@@ -1,0 +1,111 @@
+// JetCat ECU Logger iPhone app :: JetCatLoggerApp.swift
+//
+// Home screen (loggers found nearby, the flights on this phone) -> the logger's own pages
+// (WebScreen). Same layout as the Android app's home screen.
+// GPL-3.0-or-later.
+
+import SwiftUI
+
+@main
+struct JetCatLoggerApp: App {
+    @StateObject private var model = AppModel.shared
+    @Environment(\.scenePhase) private var phase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView(model: model, ble: model.ble)
+                .onChange(of: phase) { p in
+                    if p == .background { model.store.flush() }
+                }
+        }
+    }
+}
+
+struct RootView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var ble: LoggerBle
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if model.showingWeb {
+                WebScreen(model: model)
+            } else {
+                HomeView(model: model, ble: ble)
+            }
+            if let t = model.toastText {
+                Text(t)
+                    .font(.subheadline)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Color.black.opacity(0.82))
+                    .cornerRadius(10)
+                    .padding(.bottom, 28).padding(.horizontal, 20)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: model.toastText)
+        .onReceive(ble.$state) { s in model.bleStateChanged(s) }
+    }
+}
+
+struct HomeView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var ble: LoggerBle
+
+    private var statusText: String {
+        switch ble.state {
+        case .idle, .scanning: return "Looking for loggers… press the logger's button or plug it into an ECU to wake it."
+        case .connecting(let n): return "Connecting to \(n)…"
+        case .reconnecting(let n): return "Reconnecting to \(n)…"
+        case .ready(let n): return "Connected to \(n)"
+        case .failed(let m): return m
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("JetCat Logger").font(.largeTitle.bold())
+            Text(statusText).font(.subheadline).foregroundColor(.secondary)
+            if let note = ble.connectNote { Text(note).font(.footnote).foregroundColor(.orange) }
+            Text("Loggers nearby").font(.caption).foregroundColor(.secondary).padding(.top, 6)
+            List(ble.found) { d in
+                Button { ble.connect(d) } label: {
+                    HStack {
+                        Text(d.name).font(.body.weight(.medium))
+                        Spacer()
+                        Text("\(LoggerBle.signalWord(d.rssi)) (\(d.rssi) dBm)")
+                            .font(.footnote)
+                            .foregroundColor(LoggerBle.tooWeak(d.rssi) ? .orange : .secondary)
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            .listStyle(.plain)
+            .overlay {
+                if ble.found.isEmpty {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                        Text("Searching…").font(.footnote).foregroundColor(.secondary)
+                    }
+                }
+            }
+            Button { model.showWeb() } label: {
+                Text("View flights on this phone (\(model.store.count()))")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            Button { model.updates.checkApp(manual: true) } label: {
+                Text("App version \(model.appVersion) · tap to check for updates")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            .padding(.top, 4)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
+        .onAppear { ble.startScan() }
+        .onDisappear { ble.stopScan() }
+    }
+}

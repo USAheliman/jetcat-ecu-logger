@@ -1,0 +1,5 @@
+# made by the build: a copy of ../../data/index.html, and the generated project
+web/
+JetCatLogger.xcodeproj/
+Info.plist
+build/

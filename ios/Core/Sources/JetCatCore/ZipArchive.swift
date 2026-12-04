@@ -52,9 +52,15 @@ struct ZipWriter {
 
     private static func dos(_ d: Date) -> (UInt16, UInt16) {
         let c = Calendar(identifier: .gregorian).dateComponents(in: TimeZone.current, from: d)
-        let time = UInt16((c.hour ?? 0) << 11 | (c.minute ?? 0) << 5 | (c.second ?? 0) / 2)
-        let day = UInt16(max(0, (c.year ?? 1980) - 1980) << 9 | (c.month ?? 1) << 5 | (c.day ?? 1))
-        return (time, day)
+        let hour: Int = c.hour ?? 0, minute: Int = c.minute ?? 0, second: Int = c.second ?? 0
+        let year: Int = max(0, (c.year ?? 1980) - 1980), month: Int = c.month ?? 1, dayOfMonth: Int = c.day ?? 1
+        var t: Int = hour << 11
+        t |= minute << 5
+        t |= second / 2
+        var dd: Int = year << 9
+        dd |= month << 5
+        dd |= dayOfMonth
+        return (UInt16(truncatingIfNeeded: t), UInt16(truncatingIfNeeded: dd))
     }
 }
 
@@ -109,6 +115,12 @@ struct ZipReader {
         return d
     }
 
-    private func u16(_ i: Int) -> UInt16 { UInt16(b[i]) | UInt16(b[i + 1]) << 8 }
-    private func u32(_ i: Int) -> UInt32 { UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24 }
+    private func u16(_ i: Int) -> UInt16 {
+        let lo = UInt16(b[i]), hi = UInt16(b[i + 1])
+        return lo | (hi << 8)
+    }
+    private func u32(_ i: Int) -> UInt32 {
+        let lo = UInt32(u16(i)), hi = UInt32(u16(i + 2))
+        return lo | (hi << 16)
+    }
 }

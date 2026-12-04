@@ -809,7 +809,7 @@ function appCard(){
   if(!IN_APP)return "";
   let o={};try{o=JSON.parse(AndroidApp.oneDriveStatus());}catch(e){}
   return `<div class="card s-indigo"><h2>Phone app</h2><div class="sub">${esc(o.flights)} flight${o.flights===1?"":"s"} kept on this phone.
-    ${o.configured?(o.signedIn?`OneDrive: signed in${o.account?" as "+esc(o.account):""}. ${o.pending?esc(o.pending)+" file(s) waiting to upload.":"Everything uploaded."}${o.lastUpload?" Last upload "+esc(o.lastUpload)+".":""}${o.error?"<br>Last problem: "+esc(o.error):""}`
+    ${o.ios?"":o.configured?(o.signedIn?`OneDrive: signed in${o.account?" as "+esc(o.account):""}. ${o.pending?esc(o.pending)+" file(s) waiting to upload.":"Everything uploaded."}${o.lastUpload?" Last upload "+esc(o.lastUpload)+".":""}${o.error?"<br>Last problem: "+esc(o.error):""}`
       :"OneDrive: not signed in. Flights are kept on the phone; sign in to copy them to OneDrive."):"OneDrive upload is not set up in this build of the app."}</div>
     <div class="btns">${o.configured?(o.signedIn?`<button class="btn" onclick="AndroidApp.oneDriveUploadNow()">Upload now</button><button class="btn" onclick="if(confirm('Sign out of OneDrive?'))AndroidApp.oneDriveSignOut()">Sign out</button>`
       :`<button class="btn primary" onclick="AndroidApp.oneDriveSignIn()">Sign in to OneDrive</button>`):""}

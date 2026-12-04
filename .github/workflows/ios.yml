@@ -20,3 +20,51 @@ jobs:
       - name: Unit tests (flight store, backups, zip)
         working-directory: ios/Core
         run: swift test
+
+  build:
+    needs: core-tests
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version (RELEASE.txt line 1) and build number (minutes since 1 Jan 2026, as the Android app)
+        id: v
+        run: |
+          echo "version=$(head -1 RELEASE.txt | tr -d '\r ')" >> "$GITHUB_OUTPUT"
+          echo "build=$(( ( $(date -u +%s) - $(date -u -j -f "%Y-%m-%d %H:%M:%S" "2026-01-01 00:00:00" +%s) ) / 60 ))" >> "$GITHUB_OUTPUT"
+      - name: Generate the Xcode project
+        working-directory: ios/App
+        run: |
+          brew install xcodegen
+          mkdir -p web && cp ../../data/index.html web/index.html
+          xcodegen generate
+      - name: Build (unsigned - Sideloadly signs it with the installer's Apple ID)
+        working-directory: ios/App
+        run: |
+          xcodebuild -project JetCatLogger.xcodeproj -scheme JetCatLogger -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            MARKETING_VERSION="${{ steps.v.outputs.version }}" CURRENT_PROJECT_VERSION="${{ steps.v.outputs.build }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+          test -d build/Build/Products/Release-iphoneos/JetCatLogger.app
+      - name: Package the .ipa
+        working-directory: ios/App
+        run: |
+          rm -rf Payload && mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/JetCatLogger.app Payload/
+          zip -qr JetCatLogger.ipa Payload
+          ls -l JetCatLogger.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: JetCatLogger-ipa, path: ios/App/JetCatLogger.ipa }
+      - name: Publish to the ios-latest pre-release
+        if: github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        working-directory: ios/App
+        run: |
+          NOTES="iPhone app ${{ steps.v.outputs.version }} (test build, commit ${GITHUB_SHA::7}).
+          Install JetCatLogger.ipa with Sideloadly on a Windows PC or Mac using a free Apple ID.
+          It then runs for 7 days; install it again from Sideloadly to renew. Flights stay on the phone."
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest JetCatLogger.ipa --clobber
+            gh release edit ios-latest --notes "$NOTES" --prerelease
+          else
+            gh release create ios-latest JetCatLogger.ipa --title "JetCat Logger iPhone app (test build)" --notes "$NOTES" --prerelease
+          fi
