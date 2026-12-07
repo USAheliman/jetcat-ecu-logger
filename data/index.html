@@ -74,8 +74,8 @@ input,select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-r
 label{display:block;font-size:13px;color:var(--ink2);margin:8px 0 4px}
 .chart{margin:4px 0 10px;position:relative}
 .cursor{position:absolute;width:1px;background:var(--ink);opacity:.55;pointer-events:none;display:none}
-.chart .t{font-size:13px;font-weight:600;margin:6px 0 2px;display:flex;justify-content:space-between}
-.chart .t span{font-weight:400;color:var(--ink2);font-variant-numeric:tabular-nums}
+.chart .t{font-size:13px;font-weight:600;margin:6px 0 2px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px;white-space:nowrap}
+.chart .t span{font-weight:400;color:var(--ink2);font-variant-numeric:tabular-nums;margin-left:auto;text-align:right;white-space:normal}
 canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .empty{color:var(--ink2);text-align:center;padding:24px 8px}
 .back{border:0;background:none;color:var(--accent);font:inherit;padding:4px 0 10px}
@@ -144,6 +144,8 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .thumb{width:100%;max-width:320px;aspect-ratio:16/9;border-radius:10px;background:center/cover no-repeat var(--bg);
   border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--ink2);font-size:13px}
 .frow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.frow>div{min-width:0}
+input[type=date]{display:block;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;min-height:38px;text-align:left}
 .ghead{font-size:13px;font-weight:750;color:var(--gc,var(--ink2));margin:14px 2px 2px;display:flex;justify-content:space-between;
   text-transform:uppercase;letter-spacing:.5px}
 .ghead:first-child{margin-top:4px}
@@ -1047,7 +1049,7 @@ function exportSummary(only){
 // with native, editable charts and no library. A workbook is a zip of XML parts; the zip
 // is deflated with the browser's CompressionStream when it has one, otherwise stored.
 // Cells: number, string, null, or {v, s} with s a style name from XL_STYLE.
-const XL_STYLE={b:1,h:2,title:3,"2dp":4,"3dp":5,int:6,bad:7,good:8,note:9,sub:10,"1dp":11,dt:12,wrap:13,warn:14,big:15,k:16,mmss:17,badc:18,"bad0":19,"bad1":20,"bad2":21,"bad3":22};
+const XL_STYLE={b:1,h:2,title:3,"2dp":4,"3dp":5,int:6,bad:7,good:8,note:9,sub:10,"1dp":11,dt:12,wrap:13,warn:14,big:15,k:16,mmss:17,badc:18,"bad0":19,"bad1":20,"bad2":21,"bad3":22,r:23,kr:24};
 const XL_STYLES_XML=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="4"><numFmt numFmtId="164" formatCode="d mmm yyyy hh:mm"/><numFmt numFmtId="165" formatCode="0.0"/><numFmt numFmtId="166" formatCode="0.000"/><numFmt numFmtId="167" formatCode="[m]:ss"/></numFmts>
@@ -1073,7 +1075,7 @@ const XL_STYLES_XML=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </fills>
 <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="23">
+<cellXfs count="25">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
 <xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>
@@ -1097,6 +1099,8 @@ const XL_STYLES_XML=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="165" fontId="4" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1"/>
 <xf numFmtId="2" fontId="4" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1"/>
 <xf numFmtId="166" fontId="4" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1"/>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right"/></xf>
+<xf numFmtId="0" fontId="1" fillId="6" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="right"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
@@ -1390,11 +1394,12 @@ async function exportFlightReport(key){
     put();
     // Headline numbers
     put({v:"The flight",s:"sub"});
-    put({v:"",s:"k"},{v:"This flight",s:"k"},{v:pf?"Previous (run "+pf.runs_ok+")":"Previous",s:"k"},{v:"Model average*",s:"k"},{v:"",s:"k"});
+    put({v:"",s:"k"},{v:"This flight",s:"kr"},{v:pf?"Previous (run "+pf.runs_ok+")":"Previous",s:"kr"},{v:"Model average*",s:"kr"},{v:"",s:"k"});
     const fl=flew(f), pfl=pf&&flew(pf);
-    const line=(label,v,pv,av,st,note)=>put(label,v==null?"–":{v,s:st},pv==null?"–":{v:pv,s:st},av==null?"–":{v:av,s:st},note?{v:note,s:"note"}:null);
-    const rt=x=>{const v=runSecs(x);return v>=0?{v:v/86400,s:"mmss"}:"–";};
-    put("Run time (min:s)",rt(f),pf?rt(pf):"–","–",fl?null:{v:"Ground run: no time at flight power",s:"note"});
+    const DASH={v:"–",s:"r"};      // right-aligned, under the numbers
+    const line=(label,v,pv,av,st,note)=>put(label,v==null?DASH:{v,s:st},pv==null?DASH:{v:pv,s:st},av==null?DASH:{v:av,s:st},note?{v:note,s:"note"}:null);
+    const rt=x=>{const v=runSecs(x);return v>=0?{v:v/86400,s:"mmss"}:DASH;};
+    put("Run time (min:s)",rt(f),pf?rt(pf):DASH,DASH);
     line("Start, ignition to run (s)",lr.start_s>=0?lr.start_s:null,pf&&plr.start_s>=0?plr.start_s:null,avg(earlier.map(x=>x.last_run.start_s)),"1dp");
     line("Peak EGT during start (°C)",lr.peak_start_egt_c,pf?plr.peak_start_egt_c:null,avg(earlier.map(x=>x.last_run.peak_start_egt_c)),"int");
     line("Max EGT in flight (°C)",fl?lr.max_egt_c:null,pfl?plr.max_egt_c:null,avg(earlier.map(x=>x.last_run.max_egt_c)),"int");
@@ -1405,6 +1410,8 @@ async function exportFlightReport(key){
     line("Lowest battery during start (V)",lr.min_start_batt_v,pf?plr.min_start_batt_v:null,avg(earlier.map(x=>x.last_run.min_start_batt_v)),"2dp");
     put({v:`* Average of the ${earlier.length} flight${earlier.length===1?"":"s"} of this model before this one (up to ${TREND_WINDOW}; ground runs left out).`,s:"note"});
     merges.push(`A${R.length}:E${R.length}`);
+    // On its own full-width row, so a phone's narrow screen doesn't cut it off.
+    if(!fl){put({v:"Ground run: no time at flight power, so the in-flight figures are left blank.",s:"note"});merges.push(`A${R.length}:E${R.length}`);}
     put();
     // Checks against the usual range
     put({v:"Checks",s:"sub"});
@@ -1429,7 +1436,7 @@ async function exportFlightReport(key){
     put("Engine total",{v:+(f.total_run_time_s/3600).toFixed(1),s:"1dp"},"hours");
     const sv=serviceInfo(f.serial);
     if(sv) put("Since last service",{v:+sv.since.toFixed(1),s:sv.frac!=null&&sv.frac>=1?"bad":sv.frac!=null&&sv.frac>=0.8?"warn":"1dp"},sv.iv?`of ${sv.iv} h interval`:"hours",sv.date?{v:"serviced "+sv.date+" at "+sv.at+" h",s:"note"}:null);
-    put("Starts OK / failed",`${f.runs_ok} / ${f.starts_failed}`);
+    put("Starts OK / failed",{v:`${f.runs_ok} / ${f.starts_failed}`,s:"r"});
     if(f.ambient_c!=null) put("Ambient at download (°C)",f.ambient_c);
     put();
     // Charts, from the log sheets
@@ -1672,7 +1679,7 @@ ${H("Backups (in the app only)",`<p>The phone keeps every flight, even after the
 <li><b>Share backup…</b> - pick Google Drive, OneDrive, iCloud, Dropbox, email, WhatsApp or any other app.</li>
 <li><b>Save backup to…</b> - pick a folder, for example Downloads or a memory card.</li>
 <li>The card shows when you last did this and how many flights have arrived since. After 20 new flights, or 30 days, the app reminds you.</li>
-<li><b>Restore backup…</b> - on a new or reset phone, pick a backup file and the flights come back. Flights already on the phone are kept; the rest are added.</li></ul>
+<li><b>Restore backup…</b> - on a new or reset phone, pick a backup file and the flights come back. Flights already on the phone are kept; the rest are added. If the file isn't where the picker opens (for example a backup saved from an email), use the picker's <b>Search</b> or <b>Browse</b> to find it.</li></ul>
 <p>Deleting a flight in the app removes it from the logger and the phone; older backups still have it.</p>`)}
 ${H("Updates (in the app only)",`<p>Check for a new app version and install new logger firmware over Bluetooth. See <a onclick="openHelp('updates')">Updating the app and logger</a>.</p>`)}
 ${H("Logger",`<ul>
