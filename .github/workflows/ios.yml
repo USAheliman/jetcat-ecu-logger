@@ -6,7 +6,7 @@ name: iPhone app
 
 on:
   push:
-    paths: [ "ios/**", "data/index.html", ".github/workflows/ios.yml" ]
+    paths: [ "ios/**", "data/index.html", "RELEASE.txt", ".github/workflows/ios.yml" ]
   workflow_dispatch:
 
 permissions:

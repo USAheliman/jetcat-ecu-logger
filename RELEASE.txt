@@ -1,8 +1,9 @@
-1.2.0
+1.3.0
 
-Backups and a logger that never runs out of room.
-- Automatic backups on the phone of every flight, log, model name, service detail and photo: newest, about a week old and about a month old. Each file is checked before a backup is made; if anything is wrong the older backups are kept and Settings shows the problem.
-- Settings > Backups: Share backup (Google Drive, OneDrive, iCloud, email, WhatsApp...), Save backup to a folder, Restore backup. Shows when you last copied a backup off the phone; a reminder after 20 new flights or 30 days.
-- The phone now also keeps each flight's raw ECU data. The first connection to the logger after updating takes a while longer while it copies these.
-- Deleting a flight in the app removes it from the logger and the phone (older backups still have it).
-- Logger firmware: logs stored compressed (about a third of the space, several hundred flights). When the memory is nearly full the logger removes the oldest flights the phone already holds, so a new flight can always be saved. Console: store, compact.
+New name: JetTrace RC.
+- The app is now called JetTrace RC, with the new JT badge icon. Your flights, backups and settings stay as they are.
+- Logger firmware: the logger now shows as JetTrace-Logger on Bluetooth and at http://jettrace-logger.local on Wi-Fi. Older apps still find it.
+- Flight charts: the chart titles stay on one line; the readout moves underneath when there isn't room.
+- Settings > Models: the service date box fits the card on every phone.
+- Excel flight report: the columns line up, and the ground-run note has its own line.
+- Help: how to find a backup file in the file picker.
