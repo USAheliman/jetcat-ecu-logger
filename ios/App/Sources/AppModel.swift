@@ -1,4 +1,4 @@
-// JetCat ECU Logger iPhone app :: AppModel.swift
+// JetTrace RC iPhone app :: AppModel.swift
 //
 // Swift twin of the Android app's MainActivity logic. The logger's own web pages
 // (data/index.html, bundled in the app) run in a WKWebView; every fetch() they make goes
@@ -39,7 +39,7 @@ final class AppModel: NSObject, ObservableObject {
 
     override init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("JetCatLogger")
+            .appendingPathComponent("JetTraceRC")
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         // Keep the flights out of iCloud device backups' way? No: the opposite - an iPhone
         // backup (iCloud or a computer) includes Application Support, which is one more copy.

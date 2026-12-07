@@ -1,4 +1,4 @@
-// JetCat ECU Logger iPhone app :: Deflate.swift
+// JetTrace RC iPhone app :: Deflate.swift
 //
 // Raw deflate (RFC 1951) through Apple's Compression framework, plus the gzip (RFC 1952)
 // wrapper the logger uses for stored logs and the CRC-32 that gzip and zip share.

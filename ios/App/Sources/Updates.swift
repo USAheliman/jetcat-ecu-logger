@@ -1,4 +1,4 @@
-// JetCat ECU Logger iPhone app :: Updates.swift
+// JetTrace RC iPhone app :: Updates.swift
 //
 // Swift twin of the Android app's Updates.kt. Both apps and the logger firmware are published
 // as GitHub releases (github.com/USAheliman/jetcat-ecu-logger/releases):
@@ -14,7 +14,7 @@ import UIKit
 
 final class Updates {
     static let releasesApi = "https://api.github.com/repos/USAheliman/jetcat-ecu-logger/releases"
-    static let iphoneLink = "https://github.com/USAheliman/jetcat-ecu-logger/releases/download/ios-latest/JetCatLogger.ipa"
+    static let iphoneLink = "https://github.com/USAheliman/jetcat-ecu-logger/releases/download/ios-latest/JetTraceRC.ipa"
 
     struct Release { let tag: String; let version: String; let notes: String; let date: String; let assets: [String: String] }
 
@@ -28,7 +28,7 @@ final class Updates {
     private func httpGet(_ url: String, maxBytes: Int = 8 * 1024 * 1024, progress: ((Int, Int) -> Void)? = nil) throws -> Data {
         guard let u = URL(string: url) else { throw err("bad address") }
         var req = URLRequest(url: u, timeoutInterval: 30)
-        req.setValue("JetCatLogger-iphone", forHTTPHeaderField: "User-Agent")
+        req.setValue("JetTraceRC-iphone", forHTTPHeaderField: "User-Agent")
         if url.contains("api.github.com") { req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept") }
         let sem = DispatchSemaphore(value: 0)
         var out: Data?, failure: Error?, code = 0

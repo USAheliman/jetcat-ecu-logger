@@ -1,17 +1,17 @@
-# xcodegen spec for the JetCat Logger iPhone app (after Malcolm Messiter's RXV2App).
+# xcodegen spec for the JetTrace RC iPhone app (after Malcolm Messiter's RXV2App).
 # The build runs on GitHub's Mac runner (.github/workflows/ios.yml):
 #   cp ../../data/index.html web/ && xcodegen generate && xcodebuild ...
-# To build on a Mac yourself: the same, then open JetCatLogger.xcodeproj, choose your
+# To build on a Mac yourself: the same, then open JetTraceRC.xcodeproj, choose your
 # Personal Team under Signing & Capabilities, plug in the iPhone and press Run.
-name: JetCatLogger
+name: JetTraceRC
 options:
-  bundleIdPrefix: com.usaheliman
+  bundleIdPrefix: com.jettracerc
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
 
 targets:
-  JetCatLogger:
+  JetTraceRC:
     type: application
     platform: iOS
     sources:
@@ -25,16 +25,16 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: JetCat Logger
+        CFBundleDisplayName: JetTrace RC
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
         LSSupportsOpeningDocumentsInPlace: false
         UILaunchScreen: {}
         NSBluetoothAlwaysUsageDescription: >-
-          JetCat Logger uses Bluetooth to find your logger and copy your flights to the phone.
-        NSCameraUsageDescription: JetCat Logger can take a photo of your model to show on the Fleet page.
-        NSPhotoLibraryUsageDescription: JetCat Logger can use a photo of your model to show on the Fleet page.
+          JetTrace RC uses Bluetooth to find your logger and copy your flights to the phone.
+        NSCameraUsageDescription: JetTrace RC can take a photo of your model to show on the Fleet page.
+        NSPhotoLibraryUsageDescription: JetTrace RC can use a photo of your model to show on the Fleet page.
         # A firmware install over Bluetooth keeps going if the screen locks (as in RXV2App).
         UIBackgroundModes:
           - bluetooth-central
@@ -49,8 +49,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.usaheliman.jetcatlogger
-        PRODUCT_NAME: JetCatLogger
+        PRODUCT_BUNDLE_IDENTIFIER: com.jettracerc.app
+        PRODUCT_NAME: JetTraceRC
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.9"
         MARKETING_VERSION: "0.0.0"

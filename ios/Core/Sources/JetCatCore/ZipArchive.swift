@@ -1,4 +1,4 @@
-// JetCat ECU Logger iPhone app :: ZipArchive.swift
+// JetTrace RC iPhone app :: ZipArchive.swift
 //
 // Minimal .zip writing and reading for the backup files: deflated (or stored) entries,
 // UTF-8 names, no zip64. Reading goes by the central directory, so zips written with data

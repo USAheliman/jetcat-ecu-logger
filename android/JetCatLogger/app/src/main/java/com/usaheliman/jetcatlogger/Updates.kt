@@ -1,9 +1,9 @@
-// JetCat ECU Logger app :: Updates.kt
+// JetTrace RC app :: Updates.kt
 //
 // App and logger-firmware updates, both from the project's GitHub releases
 // (github.com/USAheliman/jetcat-ecu-logger/releases). Mehul runs the "Release" action with a
 // version number; it publishes, per release:
-//   JetCatLogger.apk          the app
+//   JetTraceRC.apk            the app (also as JetCatLogger.apk, the name apps up to 1.2.0 look for)
 //   firmware-xiao_plus.bin    logger firmware, XIAO battery build
 //   firmware-devkitc.bin      logger firmware, DevKitC test board
 //   release.json              {"version":"1.0.0","app_version_code":N}
@@ -61,7 +61,7 @@ class Updates(
             c.connectTimeout = 15000
             c.readTimeout = 30000
             c.instanceFollowRedirects = false    // GitHub hands assets over to another host
-            c.setRequestProperty("User-Agent", "JetCatLogger-app")
+            c.setRequestProperty("User-Agent", "JetTraceRC-app")
             c.setRequestProperty("Accept", if (u.contains("api.github.com")) "application/vnd.github+json" else "*/*")
             val code = c.responseCode
             if (code in 300..399) {
@@ -124,7 +124,7 @@ class Updates(
         lastAutoCheck = System.currentTimeMillis()
         Thread {
             try {
-                val latest = releases().firstOrNull { it.assets.containsKey("JetCatLogger.apk") && it.assets.containsKey("release.json") }
+                val latest = releases().firstOrNull { apkOf(it) != null && it.assets.containsKey("release.json") }
                 if (latest == null) { if (manual) act.runOnUiThread { toast("No app releases published yet.") }; return@Thread }
                 val info = JSONObject(String(httpGet(latest.assets.getValue("release.json"))))
                 val code = info.optLong("app_version_code", 0)
@@ -138,7 +138,7 @@ class Updates(
                             .setTitle("App update ${latest.version}")
                             .setMessage((latest.notes.ifBlank { "A newer version of the app is available." }) +
                                 "\n\nInstalled: ${versionName()}")
-                            .setPositiveButton("Update") { _, _ -> installApk(latest.assets.getValue("JetCatLogger.apk"), latest.version) }
+                            .setPositiveButton("Update") { _, _ -> installApk(apkOf(latest)!!, latest.version) }
                             .setNegativeButton("Later") { _, _ -> prefs.edit().putLong("later", code).apply() }
                             .show()
                     }
@@ -149,12 +149,15 @@ class Updates(
         }.start()
     }
 
+    /** The app file in a release: the new name, or the old one (releases before the rename). */
+    private fun apkOf(r: Release): String? = r.assets["JetTraceRC.apk"] ?: r.assets["JetCatLogger.apk"]
+
     private fun installApk(url: String, version: String) {
         // One-time gate: Android must allow this app to install updates. Send the user to
         // our entry in Settings; resumePending() carries on when they come back.
         if (!act.packageManager.canRequestPackageInstalls()) {
             pendingApk = url to version
-            toast("Allow JetCat Logger to install updates, then come back.")
+            toast("Allow JetTrace RC to install updates, then come back.")
             act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))
             return
         }
@@ -164,7 +167,7 @@ class Updates(
                 val bytes = httpGet(url, maxBytes = 64 * 1024 * 1024)
                 val dir = File(act.cacheDir, "updates").apply { mkdirs() }
                 dir.listFiles()?.forEach { it.delete() }
-                val f = File(dir, "JetCatLogger-$version.apk")
+                val f = File(dir, "JetTraceRC-$version.apk")
                 f.writeBytes(bytes)
                 val uri = FileProvider.getUriForFile(act, "${act.packageName}.fileprovider", f)
                 act.runOnUiThread {

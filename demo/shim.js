@@ -10,7 +10,7 @@ window.JCL_DEMO=true;
   const text=(b,s)=>new Response(b,{status:s||200,headers:{"content-type":"text/plain"}});
   const nope=()=>json({error:"Not available in the demo"},400);
   const parts={};
-  const welcome="JetCat Logger demo\nThis console talks to a real logger plugged into a JetCat ECU.\nIn the demo it has nothing to talk to.\n";
+  const welcome="JetTrace RC demo\nThis console talks to a real logger plugged into a JetCat ECU.\nIn the demo it has nothing to talk to.\n";
   window.fetch=async(url,opts)=>{
     const u=new URL(String(url),location.href), i=u.pathname.indexOf("/api/");
     if(i<0) return window.__realFetch(url,opts);
@@ -50,7 +50,7 @@ window.JCL_DEMO=true;
   document.addEventListener("DOMContentLoaded",()=>{
     const b=document.createElement("div");
     b.style.cssText="background:#f59e0b;color:#111;font:600 13px/1.35 system-ui,sans-serif;padding:7px 12px;text-align:center";
-    b.innerHTML="Demo · real flights from a BO105 and an Alouette, read off a JetCat Logger. Anything you change is forgotten when you reload.";
+    b.innerHTML="Demo · real flights from a BO105 and an Alouette, read off a JetTrace Logger. Anything you change is forgotten when you reload.";
     document.body.insertBefore(b,document.body.firstChild);
   });
 })();

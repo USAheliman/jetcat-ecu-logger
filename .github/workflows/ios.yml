@@ -40,31 +40,32 @@ jobs:
       - name: Build (unsigned - Sideloadly signs it with the installer's Apple ID)
         working-directory: ios/App
         run: |
-          xcodebuild -project JetCatLogger.xcodeproj -scheme JetCatLogger -configuration Release \
+          xcodebuild -project JetTraceRC.xcodeproj -scheme JetTraceRC -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             MARKETING_VERSION="${{ steps.v.outputs.version }}" CURRENT_PROJECT_VERSION="${{ steps.v.outputs.build }}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
-          test -d build/Build/Products/Release-iphoneos/JetCatLogger.app
+          test -d build/Build/Products/Release-iphoneos/JetTraceRC.app
       - name: Package the .ipa
         working-directory: ios/App
         run: |
           rm -rf Payload && mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/JetCatLogger.app Payload/
-          zip -qr JetCatLogger.ipa Payload
-          ls -l JetCatLogger.ipa
+          cp -R build/Build/Products/Release-iphoneos/JetTraceRC.app Payload/
+          zip -qr JetTraceRC.ipa Payload
+          cp JetTraceRC.ipa JetCatLogger.ipa     # same file, for links sent before the rename
+          ls -l JetTraceRC.ipa
       - uses: actions/upload-artifact@v4
-        with: { name: JetCatLogger-ipa, path: ios/App/JetCatLogger.ipa }
+        with: { name: JetTraceRC-ipa, path: ios/App/JetTraceRC.ipa }
       - name: Publish to the ios-latest pre-release
         if: github.ref == 'refs/heads/main'
         env: { GH_TOKEN: "${{ github.token }}" }
         working-directory: ios/App
         run: |
           NOTES="iPhone app ${{ steps.v.outputs.version }} (test build, commit ${GITHUB_SHA::7}).
-          Install JetCatLogger.ipa with Sideloadly on a Windows PC or Mac using a free Apple ID.
+          Install JetTraceRC.ipa with Sideloadly on a Windows PC or Mac using a free Apple ID.
           It then runs for 7 days; install it again from Sideloadly to renew. Flights stay on the phone."
           if gh release view ios-latest >/dev/null 2>&1; then
-            gh release upload ios-latest JetCatLogger.ipa --clobber
+            gh release upload ios-latest JetTraceRC.ipa JetCatLogger.ipa --clobber
             gh release edit ios-latest --notes "$NOTES" --prerelease
           else
-            gh release create ios-latest JetCatLogger.ipa --title "JetCat Logger iPhone app (test build)" --notes "$NOTES" --prerelease
+            gh release create ios-latest JetTraceRC.ipa JetCatLogger.ipa --title "JetTrace RC iPhone app (test build)" --notes "$NOTES" --prerelease
           fi

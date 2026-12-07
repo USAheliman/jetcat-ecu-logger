@@ -1,4 +1,4 @@
-// JetCat ECU Logger app :: Backups.kt
+// JetTrace RC app :: Backups.kt
 //
 // Automatic backups of everything the app keeps (flights, logs, raw ECU dumps, model names,
 // service details, photos), each one a normal .zip file, plus getting a copy off the phone.
@@ -149,7 +149,7 @@ class Backups(
                 files.put(rel, JSONObject().put("sha256", expected[rel]).put("size", bytes.size))
             }
             val info = JSONObject()
-                .put("format", 1).put("app", "JetCat Logger").put("app_version", appVersion)
+                .put("format", 1).put("app", "JetTrace RC").put("app_version", appVersion)
                 .put("created", iso(clock()))
                 .put("flights", JSONArray(keys))
                 .put("deleted", JSONArray(store.deletedKeys().sorted()))
@@ -240,7 +240,7 @@ class Backups(
         backupIfChanged()
         val src = file("daily").takeIf { it.isFile } ?: return null
         intoDir.mkdirs()
-        val name = "JetCatLogger-backup-" + SimpleDateFormat("yyyy-MM-dd", Locale.UK).format(Date(state.optJSONObject("daily")?.optLong("t") ?: clock())) + ".zip"
+        val name = "JetTraceRC-backup-" + SimpleDateFormat("yyyy-MM-dd", Locale.UK).format(Date(state.optJSONObject("daily")?.optLong("t") ?: clock())) + ".zip"
         val out = File(intoDir, name)
         src.copyTo(out, overwrite = true)
         return out
@@ -288,9 +288,9 @@ class Backups(
                     files[name] = buf.toByteArray()
                 }
             }
-        }.onFailure { return RestoreResult(false, "That file can't be read as a JetCat Logger backup (${it.message}).") }
+        }.onFailure { return RestoreResult(false, "That file can't be read as a JetTrace RC backup (${it.message}).") }
         val info = files[INFO]?.let { runCatching { JSONObject(String(it)) }.getOrNull() }
-            ?: return RestoreResult(false, "That isn't a JetCat Logger backup file.")
+            ?: return RestoreResult(false, "That isn't a JetTrace RC backup file.")
         val list = info.optJSONObject("files") ?: JSONObject()
         val damaged = ArrayList<String>()
         list.keys().forEach { rel ->
@@ -354,9 +354,9 @@ class Backups(
         const val REMIND_FLIGHTS = 20
         const val REMIND_DAYS = 30
         val README = """
-            JetCat Logger backup
+            JetTrace RC backup
             ====================
-            Everything the JetCat Logger app keeps on the phone: every flight downloaded from the
+            Everything the JetTrace RC app keeps on the phone: every flight downloaded from the
             logger, model names, service details and model photos.
 
               flights/<key>.json    a flight's summary (key = ECU serial - run number)
@@ -367,7 +367,7 @@ class Backups(
               photos/<serial>.b64   model photos (JPEG, base64 text)
               backup.json           what is in this backup, with a fingerprint of every file
 
-            To put it back: JetCat Logger app > Settings > Backups > Restore backup, then pick this
+            To put it back: JetTrace RC app > Settings > Backups > Restore backup, then pick this
             file. Flights already on the phone are kept; the rest are added.
         """.trimIndent() + "\n"
     }

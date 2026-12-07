@@ -1,4 +1,8 @@
-# JetCat Logger app (Android)
+# JetTrace RC app (Android)
+
+(The folder and the internal Android package id `com.usaheliman.jetcatlogger` keep their old names on
+purpose: changing the package id would make a separate app that can't update the installed one or
+see its flights. Users only ever see "JetTrace RC".)
 
 Shows the logger's own web pages (Fleet, Flights, Trends, Settings, Console) over
 **Bluetooth**, so they work at the flying field with no WiFi. The pages are bundled in the
@@ -8,8 +12,8 @@ app from `data/index.html`, the same file the logger serves over WiFi.
   shows the copies ("on this phone · logger not connected"), and flights deleted from the
   logger stay on the phone.
 - **OneDrive (optional):** after each sync, new flights are uploaded to the pilot's OneDrive:
-  - `JetCat Logger/JetCat Flights.xlsx`: a Summary sheet, one sheet per heli, and a Notes sheet;
-  - `JetCat Logger/Flights/<heli>/<flight>.csv`.
+  - `JetTrace RC/Flights.xlsx`: a Summary sheet, one sheet per heli, and a Notes sheet;
+  - `JetTrace RC/Flights/<heli>/<flight>.csv`.
 
   Uploads wait until the phone has a connection.
 - **Read-only:** the app only uses the logger's own routes. It never talks to the ECU.
@@ -25,20 +29,20 @@ is this app.
 `v1.0.1` whose message is the notes (how Claude releases, once Mehul has confirmed the
 changes work). That builds the app and the logger firmware
 for both boards, all stamped with that version, and publishes release `v1.0.0` with
-`JetCatLogger.apk`, `firmware-xiao_plus.bin`, `firmware-devkitc.bin` and `release.json`.
+`JetTraceRC.apk` (also as `JetCatLogger.apk` for apps up to 1.2.0), `firmware-xiao_plus.bin`, `firmware-devkitc.bin` and `release.json`.
 Version numbers are only set there; every other build is `dev`.
 
-- **First install:** download `JetCatLogger.apk` from the latest release on the phone and
+- **First install:** download `JetTraceRC.apk` from the latest release on the phone and
   open it (allow the browser to install apps when Android asks).
 - **App updates:** the app checks when its home screen opens (at most hourly), and from
   Settings > Updates > *Check for app update*. A newer release offers **Update**; the first
-  time, Android asks to allow JetCat Logger to install updates.
+  time, Android asks to allow JetTrace RC to install updates.
 - **Logger firmware:** Settings > Updates > *Check for firmware updates* lists the releases
   with their notes. **Install** downloads the firmware with the phone's internet and sends it
   to the logger over Bluetooth (about a minute; keep the phone near the logger). The logger
   restarts; tap it in the list to reconnect. PlatformIO uploads over USB or WiFi still work.
 
-**Dev builds.** Every push that touches the app or the pages builds `JetCatLogger.apk` on the
+**Dev builds.** Every push that touches the app or the pages builds `JetTraceRC.apk` on the
 **app-latest** pre-release (`dev-<commit>`), for testing. The update check never offers it.
 
 **Signing key.** Every published build is signed with the same key, so a new build installs
@@ -65,7 +69,7 @@ The app signs in with Microsoft's device-code sign-in (Microsoft identity platfo
 1. Sign in at https://entra.microsoft.com (or portal.azure.com) with your Microsoft
    account and go to **App registrations** → **New registration**.
 2. Fill in:
-   - Name: `JetCat Logger`
+   - Name: `JetTrace RC`
    - Supported account types: **Personal Microsoft accounts only**
    - Redirect URI: leave empty
 

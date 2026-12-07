@@ -1,4 +1,4 @@
-// JetCat ECU Logger iPhone app :: JetCatLoggerApp.swift
+// JetTrace RC iPhone app :: JetTraceRCApp.swift
 //
 // Home screen (loggers found nearby, the flights on this phone) -> the logger's own pages
 // (WebScreen). Same layout as the Android app's home screen.
@@ -7,7 +7,7 @@
 import SwiftUI
 
 @main
-struct JetCatLoggerApp: App {
+struct JetTraceRCApp: App {
     @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var phase
 
@@ -65,7 +65,7 @@ struct HomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("JetCat Logger").font(.largeTitle.bold())
+            Text("JetTrace RC").font(.largeTitle.bold())
             Text(statusText).font(.subheadline).foregroundColor(.secondary)
             if let note = ble.connectNote { Text(note).font(.footnote).foregroundColor(.orange) }
             Text("Loggers nearby").font(.caption).foregroundColor(.secondary).padding(.top, 6)

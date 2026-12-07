@@ -1,4 +1,4 @@
-// JetCat ECU Logger iPhone app :: BackupsTests.swift
+// JetTrace RC iPhone app :: BackupsTests.swift
 //
 // The same checks as the Android app's BackupsTest.kt: fingerprints, the three generations,
 // refusing to back up damaged or lost files, deliberate deletions, restore onto a new phone,
@@ -154,7 +154,7 @@ final class BackupsTests: XCTestCase {
         s.putPhoto("3934", Data("QUJDREVGR0g=".utf8))
         XCTAssertTrue(b.backupIfChanged().made)
         let out = b.exportCopy(into: tmp())!
-        XCTAssertTrue(out.lastPathComponent.hasPrefix("JetCatLogger-backup-"))
+        XCTAssertTrue(out.lastPathComponent.hasPrefix("JetTraceRC-backup-"))
 
         let s2 = store(), b2 = backups(s2, "1.2.0")
         addFlight(s2, "3934-0002")

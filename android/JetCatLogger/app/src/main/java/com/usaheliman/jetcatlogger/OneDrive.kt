@@ -1,8 +1,8 @@
-// JetCat ECU Logger app :: OneDrive.kt
+// JetTrace RC app :: OneDrive.kt
 //
 // Copies the flights to the pilot's own OneDrive:
-//   JetCat Logger/JetCat Flights.xlsx
-//   JetCat Logger/Flights/<heli>/<flight>.csv
+//   JetTrace RC/Flights.xlsx
+//   JetTrace RC/Flights/<heli>/<flight>.csv
 //
 // Sign-in: Microsoft identity platform, OAuth 2.0 device authorization grant, tenant
 // "consumers" (personal Microsoft accounts), scopes Files.ReadWrite offline_access.
@@ -121,14 +121,14 @@ class OneDrive(private val context: Context, private val clientId: String) {
         for (item in pending().sortedBy { if (it == "xlsx") 1 else 0 }) {   // CSVs first, workbook last
             try {
                 if (item == "xlsx") {
-                    put("JetCat Logger/JetCat Flights.xlsx", Workbook.build(store.allFlights(), helis),
+                    put("JetTrace RC/Flights.xlsx", Workbook.build(store.allFlights(), helis),
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                 } else if (item.startsWith("csv:")) {
                     val key = item.removePrefix("csv:")
                     val csv = store.csv(key)
                     val serial = store.json(key)?.optString("serial") ?: key.substringBefore('-')
                     val heli = folder(helis.optString(serial, "").ifEmpty { "ECU $serial" })
-                    if (csv != null) put("JetCat Logger/Flights/$heli/$key.csv", csv, "text/csv")
+                    if (csv != null) put("JetTrace RC/Flights/$heli/$key.csv", csv, "text/csv")
                 }
                 done(item); n++
                 lastError = ""

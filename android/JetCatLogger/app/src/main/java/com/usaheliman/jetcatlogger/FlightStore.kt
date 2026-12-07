@@ -1,4 +1,4 @@
-// JetCat ECU Logger app :: FlightStore.kt
+// JetTrace RC app :: FlightStore.kt
 //
 // The phone is the master copy of every flight. The logger keeps recent flights in full and,
 // when its memory gets full, removes the oldest flights the phone has confirmed it holds

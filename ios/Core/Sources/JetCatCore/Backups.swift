@@ -1,4 +1,4 @@
-// JetCat ECU Logger iPhone app :: Backups.swift
+// JetTrace RC iPhone app :: Backups.swift
 //
 // Swift twin of the Android app's Backups.kt: automatic backups of everything the app keeps,
 // each one a normal .zip file (the same format, so a backup made on either phone restores
@@ -141,7 +141,7 @@ final class Backups {
             put(rel, b)
             files[rel] = ["sha256": expected[rel]!, "size": b.count]
         }
-        let info: JSONDict = ["format": 1, "app": "JetCat Logger", "app_version": appVersion,
+        let info: JSONDict = ["format": 1, "app": "JetTrace RC", "app_version": appVersion,
                               "created": iso(clock()), "flights": store.keys(),
                               "deleted": store.deletedKeys().sorted(), "files": files]
         put(Self.info, JSON.data(info))
@@ -233,7 +233,7 @@ final class Backups {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_GB")
             let t = num(gen("daily"), "t")
-            let out = folder.appendingPathComponent("JetCatLogger-backup-\(f.string(from: Date(timeIntervalSince1970: (t > 0 ? t : clock()) / 1000))).zip")
+            let out = folder.appendingPathComponent("JetTraceRC-backup-\(f.string(from: Date(timeIntervalSince1970: (t > 0 ? t : clock()) / 1000))).zip")
             try? FileManager.default.removeItem(at: out)
             guard (try? FileManager.default.copyItem(at: file("daily"), to: out)) != nil else { return nil }
             return out
@@ -268,8 +268,8 @@ final class Backups {
     /// replaced. The whole file is checked against its own fingerprints first.
     func restore(_ data: Data) -> RestoreResult {
         sync {
-            guard let z = ZipReader(data) else { return RestoreResult(ok: false, message: "That file can't be read as a JetCat Logger backup.") }
-            guard let info = JSON.dict(z.read(Self.info)) else { return RestoreResult(ok: false, message: "That isn't a JetCat Logger backup file.") }
+            guard let z = ZipReader(data) else { return RestoreResult(ok: false, message: "That file can't be read as a JetTrace RC backup.") }
+            guard let info = JSON.dict(z.read(Self.info)) else { return RestoreResult(ok: false, message: "That isn't a JetTrace RC backup file.") }
             var files: [String: Data] = [:]
             var damaged: [String] = []
             // Every entry must read with its own CRC, README included (as Android's reader does).
@@ -330,9 +330,9 @@ final class Backups {
     }
 
     static let readme = """
-    JetCat Logger backup
+    JetTrace RC backup
     ====================
-    Everything the JetCat Logger app keeps on the phone: every flight downloaded from the
+    Everything the JetTrace RC app keeps on the phone: every flight downloaded from the
     logger, model names, service details and model photos.
 
       flights/<key>.json    a flight's summary (key = ECU serial - run number)
@@ -343,7 +343,7 @@ final class Backups {
       photos/<serial>.b64   model photos (JPEG, base64 text)
       backup.json           what is in this backup, with a fingerprint of every file
 
-    To put it back: JetCat Logger app > Settings > Backups > Restore backup, then pick this
+    To put it back: JetTrace RC app > Settings > Backups > Restore backup, then pick this
     file. Flights already on the phone are kept; the rest are added. A backup made on an
     iPhone restores on Android and the other way round.
 

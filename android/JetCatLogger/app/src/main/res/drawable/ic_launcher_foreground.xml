@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- JetTrace RC app icon: the JT badge (white JT, Afterburner trace) on Charcoal (@color/ic_bg). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:fillColor="#00000000"
-        android:pathData="M54,30a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M54,47a7,7 0,1 1,0 14a7,7 0,1 1,0 -14z" />
-    <path android:strokeColor="#FFD54F" android:strokeWidth="4" android:fillColor="#00000000"
-        android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M32,66 L44,58 L52,62 L64,48 L76,52" />
+    <group android:scaleX="0.6923" android:scaleY="0.6923" android:translateX="18" android:translateY="18">
+        <path android:fillColor="#FFFFFF" android:pathData="M37.39 62.62Q32.64 62.62 29.85 60.02Q27.05 57.42 27.05 52.76V49.86H32.86V52.76Q32.86 54.83 34 55.99Q35.15 57.16 37.22 57.16Q39.15 57.16 40.23 56.02Q41.31 54.87 41.31 52.76V36.48H36.03V31.2H50.64V36.48H47.12V52.76Q47.12 57.56 44.52 60.09Q41.92 62.62 37.39 62.62ZM62.52 62V36.48H53.54V31.2H77.3V36.48H68.32V62Z" />
+        <path android:strokeColor="#F26B1D" android:strokeWidth="4" android:fillColor="#00000000"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M18,80 L38,80 L46,72 L54,86 L62,76 L86,76" />
+    </group>
 </vector>

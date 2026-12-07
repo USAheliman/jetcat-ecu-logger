@@ -1,4 +1,4 @@
-// JetCat ECU Logger app :: MainActivity.kt
+// JetTrace RC app :: MainActivity.kt
 //
 // Home screen (loggers found nearby, OneDrive) -> the logger's own web pages in a WebView.
 // The pages are bundled in the app (the same data/index.html the logger serves over WiFi).
@@ -184,7 +184,7 @@ class MainActivity : AppCompatActivity() {
         // Connect straight away to the logger used last time, if it was close enough then.
         val prefs = getSharedPreferences("scanner", MODE_PRIVATE)
         val addr = prefs.getString("lastAddr", null)
-        if (addr != null && !autoTried) { autoTried = true; ble.fastConnect("JetCat-Logger", addr) }
+        if (addr != null && !autoTried) { autoTried = true; ble.fastConnect("JetTrace-Logger", addr) }
     }
     private var autoTried = false
 
@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(28), dp(20), dp(20))
         }
-        col.addView(TextView(this).apply { text = "JetCat Logger"; textSize = 26f; setTypeface(typeface, Typeface.BOLD) })
+        col.addView(TextView(this).apply { text = "JetTrace RC"; textSize = 26f; setTypeface(typeface, Typeface.BOLD) })
         statusText = TextView(this).apply { textSize = 15f; setPadding(0, dp(8), 0, dp(12)) }
         col.addView(statusText)
         col.addView(TextView(this).apply { text = "Loggers nearby"; textSize = 13f; alpha = 0.7f })
@@ -570,7 +570,7 @@ class MainActivity : AppCompatActivity() {
     }.start()
 
     private fun saveBackup() {
-        val name = "JetCatLogger-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.UK).format(Date()) + ".zip"
+        val name = "JetTraceRC-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.UK).format(Date()) + ".zip"
         runCatching { saveBackupDoc.launch(name) }.onFailure { toast("No app to save files with") }
     }
     private fun saveBackupTo(uri: Uri) {

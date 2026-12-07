@@ -1,4 +1,4 @@
-// JetCat ECU Logger app: ReplyFramer.kt, unchanged from Malcolm Messiter's LDRC RXV2App
+// JetTrace RC app: ReplyFramer.kt, unchanged from Malcolm Messiter's LDRC RXV2App
 // (GPL-3.0-or-later, used with his permission). Original header:
 // LockDownRadioControl — RXV2App (Android)  ::  ReplyFramer.kt
 //

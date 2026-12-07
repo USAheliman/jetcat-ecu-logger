@@ -1,4 +1,4 @@
-// JetCat ECU Logger iPhone app :: WebScreen.swift
+// JetTrace RC iPhone app :: WebScreen.swift
 //
 // The logger's own pages (data/index.html, bundled) in a WKWebView, exactly as in the
 // Android app:

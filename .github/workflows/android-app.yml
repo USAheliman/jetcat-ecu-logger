@@ -1,4 +1,4 @@
-# Dev build of the JetCat Logger Android app on every push that touches the app or the web
+# Dev build of the JetTrace RC Android app on every push that touches the app or the web
 # page. Goes on the "app-latest" pre-release (version "dev-<commit>"); the app's update
 # check never offers it. Real releases: the "Release" action (release.yml).
 name: Android app
@@ -42,18 +42,18 @@ jobs:
             EXTRA="$EXTRA -PsigningStore=$RUNNER_TEMP/release.p12 -PsigningPassword=$KS_PW"
           fi
           gradle --no-daemon $EXTRA -PgitSha=${GITHUB_SHA::7} assembleDebug testDebugUnitTest
-          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/JetCatLogger.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/JetTraceRC.apk"
       - uses: actions/upload-artifact@v4
         if: steps.key.outputs.signed == 'true'
-        with: { name: JetCatLogger-apk, path: JetCatLogger.apk }
+        with: { name: JetTraceRC-apk, path: JetTraceRC.apk }
       - name: Publish to the app-latest pre-release
         if: steps.key.outputs.signed == 'true'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           NOTES="Dev build ${GITHUB_SHA::7}, $(date -u '+%d %b %Y %H:%M') UTC. For testing; not offered by the app's update check."
           if gh release view app-latest >/dev/null 2>&1; then
-            gh release upload app-latest JetCatLogger.apk --clobber
+            gh release upload app-latest JetTraceRC.apk --clobber
             gh release edit app-latest --notes "$NOTES" --prerelease
           else
-            gh release create app-latest JetCatLogger.apk --title "JetCat Logger app (dev build)" --notes "$NOTES" --prerelease
+            gh release create app-latest JetTraceRC.apk --title "JetTrace RC app (dev build)" --notes "$NOTES" --prerelease
           fi

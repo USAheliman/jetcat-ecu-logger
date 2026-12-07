@@ -6,7 +6,8 @@
 #   - push an annotated tag v<version>; its message becomes the notes.
 # Builds the logger firmware for both boards and the Android app, all stamped with that
 # version, and publishes GitHub release v<version>:
-#   JetCatLogger.apk, firmware-xiao_plus.bin, release.json (the DevKitC is retired; its build env stays in platformio.ini)
+#   JetTraceRC.apk (+ the same file as JetCatLogger.apk, the name apps up to 1.2.0 update from),
+#   firmware-xiao_plus.bin, release.json (the DevKitC is retired; its build env stays in platformio.ini)
 # The app offers the new app version and lists the firmware in Settings > Updates.
 # Version numbers are only ever set here; every other build is "dev".
 name: Release
@@ -95,7 +96,8 @@ jobs:
              && gh release download "$PREV" -p JetCatLogger.apk -p release.json -D "$RUNNER_TEMP/prev"; then
             echo "App unchanged since $PREV: carrying its APK over"
             echo "APP_CHANGED=no" >> "$GITHUB_ENV"
-            cp "$RUNNER_TEMP/prev/JetCatLogger.apk" out/JetCatLogger.apk
+            cp "$RUNNER_TEMP/prev/JetCatLogger.apk" out/JetTraceRC.apk
+            cp out/JetTraceRC.apk out/JetCatLogger.apk
             CODE=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/prev/release.json'))['app_version_code'])")
             APPV=$(python3 -c "import json;d=json.load(open('$RUNNER_TEMP/prev/release.json'));print(d.get('app_version',d['version']))")
             printf '{"version":"%s","app_version_code":%s,"app_version":"%s","commit":"%s"}\n' "$VERSION" "$CODE" "$APPV" "${GITHUB_SHA::7}" > out/release.json
@@ -126,9 +128,10 @@ jobs:
           gradle --no-daemon $EXTRA -PappVersion="$VERSION" \
             -PsigningStore="$RUNNER_TEMP/release.p12" -PsigningPassword="$KS_PW" \
             assembleDebug testDebugUnitTest
-          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/out/JetCatLogger.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/out/JetTraceRC.apk"
+          cp "$GITHUB_WORKSPACE/out/JetTraceRC.apk" "$GITHUB_WORKSPACE/out/JetCatLogger.apk"   # for apps up to 1.2.0
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
-          CODE=$("$AAPT" dump badging "$GITHUB_WORKSPACE/out/JetCatLogger.apk" | head -1 | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+          CODE=$("$AAPT" dump badging "$GITHUB_WORKSPACE/out/JetTraceRC.apk" | head -1 | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
           [ -n "$CODE" ] || { echo "::error::could not read the app versionCode"; exit 1; }
           printf '{"version":"%s","app_version_code":%s,"app_version":"%s","commit":"%s"}\n' "$VERSION" "$CODE" "$VERSION" "${GITHUB_SHA::7}" > "$GITHUB_WORKSPACE/out/release.json"
           cat "$GITHUB_WORKSPACE/out/release.json"
@@ -137,4 +140,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" out/* --title "JetCat Logger $VERSION" --notes-file "$RUNNER_TEMP/notes.txt" --target "$GITHUB_SHA" --latest
+          gh release create "v$VERSION" out/* --title "JetTrace RC $VERSION" --notes-file "$RUNNER_TEMP/notes.txt" --target "$GITHUB_SHA" --latest

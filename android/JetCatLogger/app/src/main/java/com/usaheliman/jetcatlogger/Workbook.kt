@@ -1,4 +1,4 @@
-// JetCat ECU Logger app :: Workbook.kt
+// JetTrace RC app :: Workbook.kt
 //
 // Builds "JetCat Flights.xlsx" from the flights kept on the phone:
 //   Summary      every flight, oldest first per heli
@@ -90,7 +90,7 @@ object Workbook {
             sheets.add(name to rows(fs))
         }
         sheets.add("Notes" to listOf(listOf<Any?>("Column", "Meaning")) + COLS.map { listOf(it.title, it.note) } +
-            listOf(listOf<Any?>(), listOf<Any?>("Written by the JetCat Logger app from the flights kept on the phone.", null),
+            listOf(listOf<Any?>(), listOf<Any?>("Written by the JetTrace RC app from the flights kept on the phone.", null),
                    listOf<Any?>("Each flight's second-by-second log is in Flights/<model>/<flight>.csv beside this file.", null)))
         return xlsx(sheets)
     }

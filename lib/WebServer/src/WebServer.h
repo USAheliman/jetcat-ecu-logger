@@ -46,7 +46,7 @@ enum HTTPAuthMethod { BASIC_AUTH, DIGEST_AUTH };
 #define HTTP_RAW_BUFLEN 1436
 #endif
 
-// JetCat ECU Logger change (5 Nov 2026): 500 ms instead of 5000 ms. The server handles one
+// JetTrace Logger change (5 Nov 2026): 500 ms instead of 5000 ms. The server handles one
 // connection at a time, and browsers (Chrome especially) open spare connections that send
 // nothing; at 5 s each they kept the server busy, so firmware uploads over WiFi timed out
 // while the logger's page was open. On a home network a real request arrives within a few ms.

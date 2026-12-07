@@ -84,8 +84,8 @@ constexpr uint32_t GAUGE_SHOW_MS      = 3000;    // shown this long after a butt
                                                  // The pack's protection circuit is the last line of defence.
 
 // Names on the air
-constexpr const char* DEVICE_NAME = "JetCat-Logger";   // Bluetooth name
-constexpr const char* MDNS_NAME   = "jetcat-logger";   // http://jetcat-logger.local on home WiFi
+constexpr const char* DEVICE_NAME = "JetTrace-Logger";   // Bluetooth name
+constexpr const char* MDNS_NAME   = "jettrace-logger";   // http://jettrace-logger.local on home WiFi
 
 // Bluetooth is on whenever the logger is awake (both boards). WiFi: see WIFI_TRY_MS.
 constexpr bool RADIOS_ALWAYS_ALLOWED = true;

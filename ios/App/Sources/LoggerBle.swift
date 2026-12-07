@@ -1,8 +1,8 @@
-// JetCat ECU Logger iPhone app :: LoggerBle.swift
+// JetTrace RC iPhone app :: LoggerBle.swift
 // Malcolm Messiter's LockDownRadioControl RXV2App BleLink.swift
 // (github.com/Mmessiter/LDRC_V2, RXV2App/Sources), GPL-3.0-or-later with his app-store
 // exception, used with his permission. Changes for the logger: its own service UUIDs
-// (firmware src/ble_bridge.h), the name "JetCat-Logger", first-byte windows for the logger's
+// (firmware src/ble_bridge.h), the name "JetTrace-Logger", first-byte windows for the logger's
 // routes, and wording ("logger" for "receiver").
 //
 // Original header:
@@ -222,7 +222,7 @@ final class LoggerBle: NSObject, ObservableObject {
         }
     }
 
-    private var lastName = "JetCat-Logger"
+    private var lastName = "JetTrace-Logger"
     private var userDisconnect = false
     private var reconnectUntil: Date?
     /// True after an UNEXPECTED drop (not a reboot we asked for, not the
@@ -681,7 +681,7 @@ extension LoggerBle: CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String)
-                 ?? peripheral.name ?? "JetCat-Logger"
+                 ?? peripheral.name ?? "JetTrace-Logger"
         // Reconnect via fresh discovery: the rebooted receiver reappears
         // here first — grab it the same way a manual tap would.
         if case .reconnecting(let wanted) = state,
@@ -832,7 +832,7 @@ extension LoggerBle: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard let svc = peripheral.services?.first(where: { $0.uuid == Self.serviceUUID }) else {
-            state = .failed("JetCat Logger service not found"); return
+            state = .failed("JetTrace Logger service not found"); return
         }
         peripheral.discoverCharacteristics([Self.requestUUID, Self.responseUUID], for: svc)
     }
@@ -853,7 +853,7 @@ extension LoggerBle: CBCentralManagerDelegate, CBPeripheralDelegate {
             // we were told, what we were told wins.
             let stored = UserDefaults.standard.string(forKey: "lastDeviceName") ?? ""
             let sameBoard = UserDefaults.standard.string(forKey: "lastDeviceId") == peripheral.identifier.uuidString
-            let name = (sameBoard && !stored.isEmpty) ? stored : (peripheral.name ?? "JetCat-Logger")
+            let name = (sameBoard && !stored.isEmpty) ? stored : (peripheral.name ?? "JetTrace-Logger")
             stopConnectWatchdog()
             note("ready: \(name)")
             state = .ready(name)

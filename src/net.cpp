@@ -1,4 +1,4 @@
-// JetCat ECU Logger :: net.cpp - WiFi, Bluetooth, the API and firmware updates.
+// JetTrace Logger :: net.cpp - WiFi, Bluetooth, the API and firmware updates.
 // The Bluetooth transport is adapted from Malcolm Messiter's LDRC RXV2 (GPL-3.0-or-later),
 // see ble_bridge.h. The WiFi OTA upload follows the MCP fuel station's /ota approach.
 #include "net.h"
@@ -340,7 +340,7 @@ static void hReboot() {
 static const char OTA_PAGE[] =
     "<!doctype html><meta name=viewport content='width=device-width'><title>Logger update</title>"
     "<body style='font-family:sans-serif;max-width:420px;margin:24px auto;padding:0 16px'>"
-    "<h2>JetCat Logger firmware update</h2><p>Choose <b>firmware.bin</b> from "
+    "<h2>JetTrace Logger firmware update</h2><p>Choose <b>firmware.bin</b> from "
     "<code>.pio/build/esp32s3_n16r8/</code>, then Upload.</p>"
     "<form method=POST action=/api/ota enctype=multipart/form-data>"
     "<input type=file name=firmware accept=.bin><p><button>Upload</button></p></form>"

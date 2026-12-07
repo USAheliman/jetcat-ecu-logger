@@ -1,4 +1,4 @@
-// JetCat ECU Logger iPhone app :: FlightStore.swift
+// JetTrace RC iPhone app :: FlightStore.swift
 //
 // The phone is the master copy of every flight (Swift twin of the Android app's
 // FlightStore.kt). The logger keeps recent flights in full and, when its memory gets full,

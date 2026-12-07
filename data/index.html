@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>JetCat Logger</title>
-<!-- JetCat ECU Logger web pages. Served by the logger over WiFi, and over Bluetooth
+<title>JetTrace RC</title>
+<!-- JetTrace RC web pages. Served by the logger over WiFi, and over Bluetooth
      through the HTTP-over-BLE bridge adapted from Malcolm Messiter's LDRC RXV2.
      Self-contained: no internet needed at the field. GPL-3.0-or-later. -->
 <style>
@@ -156,7 +156,7 @@ input[type=date]{display:block;min-width:0;max-width:100%;-webkit-appearance:non
 </head>
 <body>
 <header>
-  <h1>JetCat Logger</h1>
+  <h1>JetTrace RC</h1>
   <button id="helpbtn" title="Help with this page" aria-label="Help with this page" onclick="openHelp(ctxHelpTopic())">?</button>
   <div id="status">Connecting…</div>
   <div id="progress"><div></div></div>
@@ -1024,7 +1024,7 @@ async function exportLogs(list){
       for(let j=1;j<lines.length;j++) out.push(pre+lines[j]);
     }
     if(!out.length){toast("None of these flights has a log to export.");return;}
-    saveFile(sorted.length===1?sorted[0].key+".csv":"jetcat-flight-logs.csv",out.join("\r\n"));
+    saveFile(sorted.length===1?sorted[0].key+".csv":"jettrace-flight-logs.csv",out.join("\r\n"));
     toast(skipped.length?`Exported. No log for: ${skipped.join(", ")}`:"Exported");
   }finally{exporting=false;}
 }
@@ -1042,7 +1042,7 @@ function exportSummary(only){
       f.session_values_valid?f.failsafe_count:"",f.session_values_valid?f.failsafe_time_s:"",
       (f.total_run_time_s/3600).toFixed(2),f.ambient_c,f.log_status].map(q).join(","));
   }
-  saveFile("jetcat-flights.csv",lines.join("\r\n"));
+  saveFile("jettrace-flights.csv",lines.join("\r\n"));
 }
 // ---------------------------------------------------------------- Excel (.xlsx) writer
 // A small Office Open XML (ECMA-376) writer, so the pages can hand over real Excel files
@@ -1212,8 +1212,8 @@ class XlBook{
     out.unshift(
       ["[Content_Types].xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>${ov.join("")}</Types>`],
       ["_rels/.rels",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="${P}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${R}/extended-properties" Target="docProps/app.xml"/></Relationships>`],
-      ["docProps/core.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xlEsc(this.title||"JetCat Logger")}</dc:title><dc:creator>JetCat Logger</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created></cp:coreProperties>`],
-      ["docProps/app.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>JetCat Logger</Application></Properties>`],
+      ["docProps/core.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xlEsc(this.title||"JetTrace RC")}</dc:title><dc:creator>JetTrace RC</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created></cp:coreProperties>`],
+      ["docProps/app.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>JetTrace RC</Application></Properties>`],
       ["xl/workbook.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><bookViews><workbookView/></bookViews><sheets>${this.sheets.map((s,i)=>`<sheet name="${xlEsc(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],
       ["xl/_rels/workbook.xml.rels",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="${P}">${this.sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="${R}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="rId${this.sheets.length+1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
       ["xl/styles.xml",XL_STYLES_XML]);
@@ -1339,7 +1339,7 @@ function logCharts(src,n,prevSrc,prevN,at){
     mk("Battery","V","0.00",[...p("Battery",12),{name:"Battery",col:12,colour:XC.batt}],4)];
 }
 function aboutSheet(wb,title,lines){
-  const rows=[[{v:title,s:"title"}],[{v:"JetCat Logger · made "+fmtDate(new Date()),s:"note"}],[]];
+  const rows=[[{v:title,s:"title"}],[{v:"JetTrace RC · made "+fmtDate(new Date()),s:"note"}],[]];
   for(const l of lines) rows.push(typeof l==="string"?[{v:l,s:"wrap"}]:l);
   wb.sheet("About",{rows,widths:[100],grid:false});
 }
@@ -1355,9 +1355,9 @@ async function exportAnalysedLogs(list){
   if(exporting)return; exporting=true;
   try{
     const sorted=[...list].sort((a,b)=>a.serial.localeCompare(b.serial)||a.runs_ok-b.runs_ok);
-    const wb=new XlBook(); wb.title="JetCat flight logs";
+    const wb=new XlBook(); wb.title="JetTrace flight logs";
     const done=[], skipped=[];
-    aboutSheet(wb,"JetCat flight logs, analysed",[
+    aboutSheet(wb,"JetTrace flight logs, analysed",[
       "One sheet per flight: every second the ECU logged, plus columns worked out by the logger app (RPM error, EGT change, pump volts per 1000 rpm, battery drop and the phase of the flight). Each sheet has charts of throttle, RPM, EGT, pump and battery on the right.",
       ...colNotes()]);
     const about=wb.sheets[0];
@@ -1372,7 +1372,7 @@ async function exportAnalysedLogs(list){
     if(!done.length){toast("None of these flights has a log to export.");return;}
     about.rows.splice(3,0,[{v:"Flights in this workbook",s:"sub"}],...done.map(([f,n])=>[{v:`${n} · ${whenText(f)} · run time ${mmss(runSecs(f))}${flew(f)?"":" · ground run"}`,s:"wrap"}]),
       ...(skipped.length?[[{v:"No log downloaded for: "+skipped.join(", "),s:"note"}]]:[]),[]);
-    await downloadXlsx(wb,done.length===1?fileSafe(done[0][1])+" log.xlsx":"JetCat flight logs.xlsx");
+    await downloadXlsx(wb,done.length===1?fileSafe(done[0][1])+" log.xlsx":"JetTrace flight logs.xlsx");
   }catch(e){toast("Could not build the workbook: "+e.message);}
   finally{exporting=false;}
 }
@@ -1386,7 +1386,7 @@ async function exportFlightReport(key){
     const f=flights.find(x=>x.key===key); if(!f)return;
     const lr=f.last_run||{}, list=bySerial()[f.serial]||[], pf=previousFlight(f), plr=pf?pf.last_run||{}:{};
     const earlier=earlierFlown(f).slice(-TREND_WINDOW);
-    const wb=new XlBook(); wb.title="JetCat flight report "+flightTitle(f);
+    const wb=new XlBook(); wb.title="JetTrace flight report "+flightTitle(f);
     const R=[]; const merges=[];
     const put=(...cells)=>R.push(cells);
     put({v:heliName(f.serial)+" · run "+f.runs_ok,s:"title"});
@@ -1467,9 +1467,9 @@ async function exportTrends(){
   try{
     const g=bySerial(), serials=Object.keys(g).sort((a,b)=>heliName(a).localeCompare(heliName(b)));
     if(!serials.length){toast("No flights yet.");return;}
-    const wb=new XlBook(); wb.title="JetCat trends";
+    const wb=new XlBook(); wb.title="JetTrace trends";
     const dt=dateText();
-    aboutSheet(wb,"JetCat trends",[
+    aboutSheet(wb,"JetTrace trends",[
       "Summary: one line per model. Then one sheet per model with a row for each flight: the measures the Trends tab plots, and which of them fell outside the usual range for that model (red).",
       `Usual range: average ± 2 standard deviations of the previous ${TREND_WINDOW} flights of the same model, once there are ${TREND_MIN}. In-flight measures leave out ground runs.`,
       "Run no. is the ECU's own count of successful runs, so gaps show flights that were not downloaded.",
@@ -1515,7 +1515,7 @@ async function exportTrends(){
         tot!=null?{v:+tot.toFixed(1),s:"1dp"}:null,sv?{v:+sv.since.toFixed(1),s:sv.frac!=null&&sv.frac>=1?"bad":sv.frac!=null&&sv.frac>=0.8?"warn":"1dp"}:"not set",
         whenText(last),recent.length?{v:[...new Set(recent)].join(", "),s:"badc"}:{v:"none",s:"good"}]);
     }
-    await downloadXlsx(wb,"JetCat trends.xlsx");
+    await downloadXlsx(wb,"JetTrace trends.xlsx");
   }catch(e){toast("Could not build the workbook: "+e.message);}
   finally{exporting=false;}
 }
@@ -1532,7 +1532,7 @@ const HELP_TOPICS=[
 const H=(t,body)=>`<h3>${t}</h3>${body}`;
 const HELP={
 overview:`
-<p class="lead">The JetCat Logger is a small box that reads the flight data a JetCat ECU keeps after every run, stores it,
+<p class="lead">The JetTrace Logger is a small box that reads the flight data a JetCat ECU keeps after every run, stores it,
 and shows it on your phone as easy-to-read figures, charts and trends, so you can spot a problem with the turbine before it becomes a failure.</p>
 ${H("How it works, in four steps",`<ol class="steps">
 <li><b>Fly as normal.</b> The logger isn't in the model while you fly. The ECU records every second of the run on its own.</li>
@@ -1694,7 +1694,7 @@ When the memory is nearly full the logger makes room by itself: it removes the o
 <li><b>Export all flights (CSV)</b> - one line per flight with all the summary figures, for a spreadsheet.</li></ul>
 <p>When the phone isn't connected, this card says so and the pages show the flights kept on the phone.</p>`)}
 ${H("Home Wi-Fi",`<p>Optional. Enter your home network name and password and tap <b>Save</b>. When the logger is awake and in range, you can open the same pages in any browser on that network
-at <b>http://jetcat-logger.local</b> (or the address shown here), which is handy on a PC. The logger looks for the network for about 15 seconds after it wakes, then turns Wi-Fi off to save battery.</p>`)}`,
+at <b>http://jettrace-logger.local</b> (or the address shown here), which is handy on a PC. The logger looks for the network for about 15 seconds after it wakes, then turns Wi-Fi off to save battery.</p>`)}`,
 
 console:`
 <p class="lead">The Console is a text window into the logger. You don't need it for normal use; it's for checking what the logger is doing and for fault-finding.</p>
@@ -1717,7 +1717,7 @@ ${H("Waking and sleeping",`<ul>
 <li>It <b>wakes</b> when you plug it into a powered ECU, or when you press its button.</li>
 <li>It <b>stays awake</b> while plugged into the ECU, while the phone is connected, while charging, and for 10 minutes after the last of those.</li>
 <li>Then it <b>goes to sleep</b> by itself. Press the button to wake it to connect from your phone.</li>
-<li>On Bluetooth it appears as <b>JetCat-Logger</b>.</li></ul>`)}
+<li>On Bluetooth it appears as <b>JetTrace-Logger</b>.</li></ul>`)}
 ${H("The lights",`<table class="leds">
 <tr><td><span class="led r"></span></td><td><b>Red steady</b></td><td>Awake and working.</td></tr>
 <tr><td><span class="led r fl"></span></td><td><b>Red slow flash</b></td><td>Battery low - charge it soon.</td></tr>

@@ -1,8 +1,8 @@
-// JetCat ECU Logger app (Android) :: LoggerBle.kt
+// JetTrace RC app (Android) :: LoggerBle.kt
 // Adapted, with his permission, from Malcolm Messiter's LockDownRadioControl RXV2App
 // (github.com/Mmessiter/LDRC_V2, RXV2App/android/.../Rxv2Ble.kt), GPL-3.0-or-later.
 // Changes for the logger: its own service UUIDs (src/ble_bridge.h), the name
-// "JetCat-Logger", and first-byte windows for the logger's routes.
+// "JetTrace-Logger", and first-byte windows for the logger's routes.
 //
 // Original header (LockDownRadioControl — RXV2App (Android) :: Rxv2Ble.kt):
 //
@@ -233,12 +233,12 @@ class LoggerBle(private val context: Context) {
             if (uuids == null || uuids.none { it.uuid == SERVICE }) return
             // The real name rides the scan RESPONSE; adv-only results have a
             // null deviceName. Never let those downgrade a name we already
-            // captured (device.name is Android's stale cache, "JetCat-Logger" is our
+            // captured (device.name is Android's stale cache, "JetTrace-Logger" is our
             // placeholder of last resort).
             synchronized(found) {
                 val name = r.scanRecord?.deviceName
                     ?: found[r.device.address]?.name
-                    ?: r.device.name ?: "JetCat-Logger"
+                    ?: r.device.name ?: "JetTrace-Logger"
                 // Every advertisement feeds an average; the display is refreshed
                 // on a slow tick, because showing each one made the number a blur.
                 val prev = smoothRssi[r.device.address]
@@ -254,7 +254,7 @@ class LoggerBle(private val context: Context) {
     }
 
     // ── Connect / disconnect ────────────────────────────────────────
-    private var connName = "JetCat-Logger"   // scan-time name; g.device.name is a stale cache
+    private var connName = "JetTrace-Logger"   // scan-time name; g.device.name is a stale cache
     private var lastDevice: BluetoothDevice? = null
     private var userDisconnect = false
 
@@ -631,7 +631,7 @@ class LoggerBle(private val context: Context) {
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             if (g !== gatt) return
             val svc = g.getService(SERVICE) ?: run {
-                run { state = State.Failed("JetCat Logger service not found") }; return
+                run { state = State.Failed("JetTrace Logger service not found") }; return
             }
             reqChr = svc.getCharacteristic(REQ)
             respChr = svc.getCharacteristic(RESP)

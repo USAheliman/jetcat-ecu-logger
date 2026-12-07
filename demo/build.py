@@ -14,7 +14,7 @@ page = page.replace("<title>", "<title>Demo · ", 1)
 open(os.path.join(site, "demo", "index.html"), "w", encoding="utf-8").write(page)
 shutil.copy(os.path.join(root, "demo", "data.json"), os.path.join(site, "demo", "data.json"))
 open(os.path.join(site, "index.html"), "w").write(
-    '<!doctype html><meta http-equiv="refresh" content="0; url=demo/"><a href="demo/">JetCat Logger demo</a>\n')
+    '<!doctype html><meta http-equiv="refresh" content="0; url=demo/"><a href="demo/">JetTrace RC demo</a>\n')
 open(os.path.join(site, ".nojekyll"), "w").close()
 # Brochure and flyer PDFs (draft for proof reading), published beside the demo.
 mk = os.path.join(root, "demo", "marketing")

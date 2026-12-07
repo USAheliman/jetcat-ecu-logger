@@ -1,4 +1,4 @@
-// JetCat ECU Logger - phase 3a (DevKitC test build)
+// JetTrace Logger - phase 3a (DevKitC test build)
 //
 // Plug into the ECU's 6-pin RS232 "phone" socket after a flight. The unit:
 //   1. probes with RTY until the ECU answers            (Connected LED on)
@@ -676,7 +676,7 @@ void setup() {
     rtcclock::begin();
     net::begin();
 
-    Con.printf("\nJetCat ECU Logger (fw %s). Flash %s, buffer %s. Type help.\n", FW,
+    Con.printf("\nJetTrace Logger (fw %s). Flash %s, buffer %s. Type help.\n", FW,
                   fsOk ? "ok" : "FAILED", xloBuf ? "ok" : "FAILED");
     {   // the ROM compressor, checked once per start (a failure only means logs are stored uncompressed)
         String t;

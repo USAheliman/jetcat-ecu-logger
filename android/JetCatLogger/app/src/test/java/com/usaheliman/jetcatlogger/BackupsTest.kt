@@ -1,4 +1,4 @@
-// JetCat ECU Logger app :: BackupsTest.kt
+// JetTrace RC app :: BackupsTest.kt
 //
 // Backups and the phone's flight store, off the phone: fingerprints, the three generations,
 // refusing to back up damaged or lost files, deliberate deletions, restore onto a new phone.
@@ -117,7 +117,7 @@ class BackupsTest {
         s.putPhoto("3934", "QUJDREVGR0g=".toByteArray())
         assertTrue(b.backupIfChanged().made)
         val out = b.exportCopy(tmp())!!
-        assertTrue(out.name.startsWith("JetCatLogger-backup-"))
+        assertTrue(out.name.startsWith("JetTraceRC-backup-"))
 
         val s2 = store(); val b2 = Backups(s2, "1.2.0") { now }
         addFlight(s2, "3934-0002")                         // already on the new phone

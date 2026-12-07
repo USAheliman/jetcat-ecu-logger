@@ -1,4 +1,4 @@
-# JetCat ECU Logger — phase 3a (DevKitC test build: Bluetooth, WiFi, OTA, remote console)
+# JetTrace Logger — phase 3a (DevKitC test build: Bluetooth, WiFi, OTA, remote console)
 
 Plugs into a JetCat ECU's 6-pin RS232 "phone" socket after a flight. It reads the run
 summary and the 1,000-second log, stores each flight on flash, and serves the flights
@@ -10,7 +10,7 @@ Tested against a real dump from ECU V6 firmware 6.42, serial 3934 (BO 105), 1 No
 
 ## Phone app (Android)
 
-`android/JetCatLogger`: shows these same pages over Bluetooth, keeps a copy of every
+`android/JetCatLogger` (the JetTrace RC app; the folder keeps its old name): shows these same pages over Bluetooth, keeps a copy of every
 flight on the phone, and can upload them to OneDrive. GitHub builds it; see
 `android/JetCatLogger/README.md`.
 
@@ -68,7 +68,7 @@ Expected boot lines:
 
 - `[rtc] DS3231 OK, clock set to …` (or `no DS3231 found` if it is not fitted)
 - `[ota] running from ota_0, image state …`
-- `[ble] advertising as 'JetCat-Logger'`
+- `[ble] advertising as 'JetTrace-Logger'`
 
 ## Workshop test
 
@@ -77,7 +77,7 @@ Expected boot lines:
 2. **WiFi.** In the monitor type `wifi <network> <password>`, for example
    `wifi Workshop mypassword`. If the name has spaces, put it in quotes:
    `wifi "My Network" mypassword`. Then type `net`, which shows the address. Open
-   `http://jetcat-logger.local` (or the IP address) on a phone or PC on the same WiFi.
+   `http://jettrace-logger.local` (or the IP address) on a phone or PC on the same WiFi.
    `wifi off` forgets the network.
 3. **Web pages.** The page sets the logger's clock from the phone or PC as soon as it
    opens. Check each tab:
@@ -89,10 +89,10 @@ Expected boot lines:
      are stored.
    - **Settings:** name ECU 3934 "BO 105", run a download, export CSV.
 4. **Bluetooth.** With a BLE scanner app (e.g. nRF Connect), check that
-   `JetCat-Logger` is advertising. The phone app that uses it comes next.
+   `JetTrace-Logger` is advertising. The phone app that uses it comes next.
 5. **OTA over WiFi.** Change something harmless, then upload either way:
    - choose the `esp32s3_ota` environment and press **Upload**, or
-   - open `http://jetcat-logger.local/ota` and upload
+   - open `http://jettrace-logger.local/ota` and upload
      `.pio/build/esp32s3_n16r8/firmware.bin`.
 
    The logger reboots into the new firmware. The monitor shows it running from the

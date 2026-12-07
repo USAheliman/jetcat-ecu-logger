@@ -1,4 +1,4 @@
-# JetCat ECU Logger - XIAO board v3 case (CadQuery). GPL-3.0-or-later.
+# JetTrace Logger - XIAO board v3 case (CadQuery). GPL-3.0-or-later.
 #
 # Two parts: a flat BASE PLATE that the board stands on (its sticky-pad nylon standoffs are
 # stuck to the plate), and a COVER (walls + top in one piece) that drops over the board.
@@ -72,7 +72,7 @@ for name, y in LEDS:
     cover = cover.cut(cq.Workplane("XY").workplane(offset=COVER_H - 0.6)
                       .text(name, 3.2, 1.0, halign="left", valign="center", kind="bold")
                       .translate((LED_X + 4.0, y, 0)))
-for t, size, pos, va in (("JetCat Logger", 5.0, (0, -18), "center"),
+for t, size, pos, va in (("JetTrace Logger", 5.0, (0, -18), "center"),
                          ("USB-C", 2.8, (USB_X, OUT_Y / 2 - 1.8), "top"),
                          ("ECU", 2.8, (JACK_X, -OUT_Y / 2 + 1.8), "bottom")):
     cover = cover.cut(cq.Workplane("XY").workplane(offset=COVER_H - 0.6)
@@ -120,12 +120,12 @@ if __name__ == "__main__":
     # print orientations: cover top-down on the bed, plate bottom-down
     cover_print = cover.rotate((0, 0, 0), (0, 1, 0), 180).translate((0, 0, COVER_H))
     plate_print = plate.translate((0, 0, PLATE_T))
-    cq.exporters.export(cover_print, f"{out}/JetCat_Logger_case_cover.stl", tolerance=0.02, angularTolerance=0.1)
-    cq.exporters.export(plate_print, f"{out}/JetCat_Logger_case_base_plate.stl", tolerance=0.02, angularTolerance=0.1)
+    cq.exporters.export(cover_print, f"{out}/JetTrace_Logger_case_cover.stl", tolerance=0.02, angularTolerance=0.1)
+    cq.exporters.export(plate_print, f"{out}/JetTrace_Logger_case_base_plate.stl", tolerance=0.02, angularTolerance=0.1)
     asm = (cq.Assembly()
            .add(plate, name="base_plate", color=cq.Color(0.15, 0.15, 0.18))
            .add(cover, name="cover", color=cq.Color(0.85, 0.85, 0.88)))
-    asm.export(f"{out}/JetCat_Logger_case.step")
+    asm.export(f"{out}/JetTrace_Logger_case.step")
     for n, p in (("cover", cover), ("plate", plate)):
         bb = p.val().BoundingBox()
         print(n, round(bb.xlen, 2), round(bb.ylen, 2), round(bb.zlen, 2), "solids", len(p.solids().vals()))

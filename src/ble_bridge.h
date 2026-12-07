@@ -1,4 +1,4 @@
-// JetCat ECU Logger :: ble_bridge.h
+// JetTrace Logger :: ble_bridge.h
 //
 // HTTP-over-Bluetooth bridge, adapted from Malcolm Messiter's LockDownRadioControl
 // RXV2 receiver (RXV2/src/BleConfig.h, https://github.com/Mmessiter/LDRC_V2),
