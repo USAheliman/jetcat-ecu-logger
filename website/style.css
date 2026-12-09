@@ -16,15 +16,14 @@ p{margin:0 0 1em}
 
 /* header */
 header.top{position:sticky;top:0;z-index:10;background:rgba(14,17,22,.97);color:#fff}
-header.top .wrap{display:flex;align-items:center;justify-content:space-between;height:64px;gap:16px}
-.brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;min-height:64px;gap:16px}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;white-space:nowrap;flex:none}
 .brand svg{width:34px;height:34px;flex:none}
 .word{font-family:"Space Grotesk",sans-serif;font-size:1.3rem}
 .word b{font-weight:500}.word span{font-weight:300}
-nav a{color:#d4d4d8;text-decoration:none;font-size:.95rem;margin-left:22px}
+nav{display:flex;flex-wrap:nowrap}
+nav a{color:#d4d4d8;text-decoration:none;font-size:.95rem;margin-left:22px;white-space:nowrap}
 nav a:hover,nav a[aria-current]{color:#fff}
-@media(max-width:640px){nav a{margin-left:14px;font-size:.88rem}.word{font-size:1.1rem}}
-@media(max-width:420px){nav a.opt{display:none}}
 
 /* buttons */
 .btn{display:inline-block;padding:12px 22px;border-radius:10px;font-weight:600;text-decoration:none;border:2px solid transparent}
@@ -35,7 +34,7 @@ nav a:hover,nav a[aria-current]{color:#fff}
 .btn.dark{background:var(--ink);color:#fff}
 
 /* hero */
-.hero{background:var(--ink);color:#fff;overflow:hidden}
+.hero{background:var(--ink);color:#fff;overflow:hidden;padding:0}
 .hero .wrap{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center;padding-top:64px;padding-bottom:64px}
 .hero .eyebrow{color:var(--orange)}
 .hero p.lead{font-size:1.15rem;color:#c9cdd4;max-width:34em}
@@ -107,3 +106,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
 footer a{color:#d4d4d8;text-decoration:none;margin-right:18px}
 footer a:hover{color:#fff}
 footer .legal{margin-top:10px;max-width:640px}
+
+/* Phones: keep the bar on one line; Live demo and Privacy are also in the page and the footer. */
+@media(max-width:700px){nav a.opt{display:none}nav a{margin-left:18px}.word{font-size:1.15rem}.hero .wrap{padding-top:32px;padding-bottom:48px}}
+@media(max-width:400px){nav a{margin-left:12px;font-size:.9rem}.word{font-size:1.05rem}.brand{gap:8px}}
