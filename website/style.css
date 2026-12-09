@@ -85,9 +85,13 @@ table.spec th{width:34%;font-weight:600;padding-right:16px}
 
 /* buy band */
 .band{background:var(--ink);color:#fff}
-.band .wrap{display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap}
-.band .price{font-family:"Space Grotesk",sans-serif;font-size:2.6rem;font-weight:700}
-.band p{color:#c9cdd4;margin:0}
+.band .wrap{display:flex;justify-content:space-between;align-items:center;gap:32px;flex-wrap:wrap}
+.band .eyebrow{color:var(--orange)}
+.band .price{font-family:"Space Grotesk",sans-serif;font-size:3rem;font-weight:700;line-height:1;margin-bottom:18px}
+.band .price small{font-family:Inter,sans-serif;font-size:1rem;font-weight:400;color:#9ca3af;margin-left:6px}
+ul.ticks.light{color:#d4d4d8;margin:0}
+.buy-ctas{display:flex;gap:12px;flex-wrap:wrap}
+@media(max-width:700px){.buy-ctas{width:100%;flex-direction:column}.buy-ctas .btn{text-align:center}}
 
 /* text pages */
 .page{padding:56px 0 72px}
@@ -101,15 +105,19 @@ details[open] summary{margin-bottom:8px}
 .ph{background:#fff3cd;padding:0 4px;border-radius:3px}
 
 /* footer */
-footer{background:var(--ink2);color:#9ca3af;font-size:.9rem;padding:36px 0}
-footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
+footer{background:var(--ink2);color:#9ca3af;font-size:.95rem;padding:40px 0 32px}
 footer a{color:#d4d4d8;text-decoration:none}
+footer a:hover{color:#fff}
+footer .frow{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}
+footer .brand svg{width:30px;height:30px}
+footer .word{font-size:1.15rem}
 footer .flinks{display:flex;flex-wrap:wrap;gap:8px 24px}
 footer .flinks a{white-space:nowrap}
-footer .fmail{margin:12px 0 0}
+footer .fmail{margin:20px 0 0}
 footer .fmail a{color:var(--orange);font-weight:500}
-footer a:hover{color:#fff}
-footer .legal{margin:14px 0 0;max-width:640px;line-height:1.5}
+footer .fsmall{border-top:1px solid #2c323d;margin-top:22px;padding-top:16px;font-size:.8rem;line-height:1.55;color:#7c8492}
+footer .fsmall p{margin:0 0 6px;max-width:760px}
+@media(max-width:700px){footer .frow{flex-direction:column;align-items:flex-start}footer .flinks{width:100%;justify-content:space-between}}
 
 /* Phones: logo and name on the first row, the four links spread across a second row. */
 @media(max-width:700px){header.top .wrap{flex-wrap:wrap;gap:0;padding-top:10px;padding-bottom:6px;min-height:0}nav{width:100%;justify-content:space-between;padding:8px 0 4px;border-top:1px solid #262b35;margin-top:10px}nav a,nav a.opt{display:inline;margin-left:0;font-size:.95rem}.word{font-size:1.2rem}.hero .wrap{padding-top:32px;padding-bottom:48px}}
