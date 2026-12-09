@@ -117,7 +117,7 @@ footer .fmail{margin:20px 0 0}
 footer .fmail a{color:var(--orange);font-weight:500}
 footer .fsmall{border-top:1px solid #2c323d;margin-top:22px;padding-top:16px;font-size:.8rem;line-height:1.55;color:#7c8492}
 footer .fsmall p{margin:0 0 6px;max-width:760px}
-@media(max-width:700px){footer .frow{flex-direction:column;align-items:flex-start}footer .flinks{width:100%;justify-content:space-between}}
+@media(max-width:700px){footer{padding:28px 0 24px}footer .brand{display:none}footer .flinks{gap:6px 20px;font-size:.9rem}footer .fmail{margin-top:14px}section{padding:48px 0}}
 
 /* Phones: logo and name on the first row, the four links spread across a second row. */
 @media(max-width:700px){header.top .wrap{flex-wrap:wrap;gap:0;padding-top:10px;padding-bottom:6px;min-height:0}nav{width:100%;justify-content:space-between;padding:8px 0 4px;border-top:1px solid #262b35;margin-top:10px}nav a,nav a.opt{display:inline;margin-left:0;font-size:.95rem}.word{font-size:1.2rem}.hero .wrap{padding-top:32px;padding-bottom:48px}}
