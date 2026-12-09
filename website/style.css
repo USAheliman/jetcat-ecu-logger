@@ -15,7 +15,7 @@ p{margin:0 0 1em}
 .eyebrow{font-size:.8rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--orange-text);margin-bottom:.6em}
 
 /* header */
-header.top{position:sticky;top:0;z-index:10;background:rgba(14,17,22,.97);color:#fff}
+header.top{position:sticky;top:0;z-index:10;background:var(--ink);color:#fff}
 header.top .wrap{display:flex;align-items:center;justify-content:space-between;min-height:64px;gap:16px}
 .brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;white-space:nowrap;flex:none}
 .brand svg{width:34px;height:34px;flex:none}
