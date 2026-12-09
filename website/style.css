@@ -107,6 +107,5 @@ footer a{color:#d4d4d8;text-decoration:none;margin-right:18px}
 footer a:hover{color:#fff}
 footer .legal{margin-top:10px;max-width:640px}
 
-/* Phones: keep the bar on one line; Live demo and Privacy are also in the page and the footer. */
-@media(max-width:700px){nav a.opt{display:none}nav a{margin-left:18px}.word{font-size:1.15rem}.hero .wrap{padding-top:32px;padding-bottom:48px}}
-@media(max-width:400px){nav a{margin-left:12px;font-size:.9rem}.word{font-size:1.05rem}.brand{gap:8px}}
+/* Phones: logo and name on the first row, the four links spread across a second row. */
+@media(max-width:700px){header.top .wrap{flex-wrap:wrap;gap:0;padding-top:10px;padding-bottom:6px;min-height:0}nav{width:100%;justify-content:space-between;padding:8px 0 4px;border-top:1px solid #262b35;margin-top:10px}nav a,nav a.opt{display:inline;margin-left:0;font-size:.95rem}.word{font-size:1.2rem}.hero .wrap{padding-top:32px;padding-bottom:48px}}
