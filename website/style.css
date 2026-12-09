@@ -103,9 +103,13 @@ details[open] summary{margin-bottom:8px}
 /* footer */
 footer{background:var(--ink2);color:#9ca3af;font-size:.9rem;padding:36px 0}
 footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
-footer a{color:#d4d4d8;text-decoration:none;margin-right:18px}
+footer a{color:#d4d4d8;text-decoration:none}
+footer .flinks{display:flex;flex-wrap:wrap;gap:8px 24px}
+footer .flinks a{white-space:nowrap}
+footer .fmail{margin:12px 0 0}
+footer .fmail a{color:var(--orange);font-weight:500}
 footer a:hover{color:#fff}
-footer .legal{margin-top:10px;max-width:640px}
+footer .legal{margin:14px 0 0;max-width:640px;line-height:1.5}
 
 /* Phones: logo and name on the first row, the four links spread across a second row. */
 @media(max-width:700px){header.top .wrap{flex-wrap:wrap;gap:0;padding-top:10px;padding-bottom:6px;min-height:0}nav{width:100%;justify-content:space-between;padding:8px 0 4px;border-top:1px solid #262b35;margin-top:10px}nav a,nav a.opt{display:inline;margin-left:0;font-size:.95rem}.word{font-size:1.2rem}.hero .wrap{padding-top:32px;padding-bottom:48px}}
