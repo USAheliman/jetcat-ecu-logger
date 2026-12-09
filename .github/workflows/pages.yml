@@ -1,4 +1,4 @@
-# Publishes the web demo (demo/build.py) to GitHub Pages:
+# Publishes the JetTrace RC website and the web demo (demo/build.py) to GitHub Pages:
 #   https://usaheliman.github.io/jetcat-ecu-logger/
 # Runs whenever the pages or the demo data change, so the demo matches the app.
 # One-off setup (repo owner): Settings > Pages > Build and deployment > Source: GitHub Actions.
@@ -7,7 +7,7 @@ name: Demo site
 on:
   push:
     branches: [ main ]
-    paths: [ "data/**", "demo/**", ".github/workflows/pages.yml" ]
+    paths: [ "data/**", "demo/**", "website/**", ".github/workflows/pages.yml" ]
   workflow_dispatch:
 
 permissions:

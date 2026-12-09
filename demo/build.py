@@ -13,10 +13,13 @@ page = page[:i] + "<script>\n" + shim + "\n</script>\n" + page[i:]
 page = page.replace("<title>", "<title>Demo · ", 1)
 open(os.path.join(site, "demo", "index.html"), "w", encoding="utf-8").write(page)
 shutil.copy(os.path.join(root, "demo", "data.json"), os.path.join(site, "demo", "data.json"))
-open(os.path.join(site, "index.html"), "w").write(
-    '<!doctype html><meta http-equiv="refresh" content="0; url=demo/"><a href="demo/">JetTrace RC demo</a>\n')
+# The JetTrace RC website (home, support, privacy) at the top level; the demo stays at demo/.
+web = os.path.join(root, "website")
+for name in os.listdir(web):
+    src = os.path.join(web, name)
+    (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, os.path.join(site, name))
 open(os.path.join(site, ".nojekyll"), "w").close()
-# Brochure and flyer PDFs (draft for proof reading), published beside the demo.
+# Brochure and flyer PDFs, linked from the website.
 mk = os.path.join(root, "demo", "marketing")
 if os.path.isdir(mk):
     shutil.copytree(mk, os.path.join(site, "marketing"))

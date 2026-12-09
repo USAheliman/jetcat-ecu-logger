@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support – JetTrace RC</title>
+<meta name="description" content="Help with the JetTrace Logger and the JetTrace RC app.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html"><svg viewBox="0 0 104 104" aria-hidden="true"><rect x="2" y="2" width="100" height="100" rx="22" fill="#F26B1D"/><text x="52" y="62" text-anchor="middle" font-family="Space Grotesk, Arial, sans-serif" font-weight="700" font-size="44" fill="#0E1116">JT</text><polyline points="18,80 38,80 46,72 54,86 62,76 86,76" fill="none" stroke="#0E1116" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="word"><b>JetTrace</b> <span>RC</span></span></a>
+  <nav><a href="index.html" class="">Home</a><a href="demo/" class="opt">Live demo</a><a href="support.html" class="" aria-current=page>Support</a><a href="privacy.html" class="opt">Privacy</a></nav>
+</div></header>
+
+<main class="page"><div class="wrap">
+  <div class="eyebrow">Support</div>
+  <h1>Help with the JetTrace Logger and app</h1>
+  <p>Can't find your answer here? Email <a href="mailto:hello@jettracerc.com">hello@jettracerc.com</a> with your phone model and what you were doing, and we'll get back to you, usually within two working days.</p>
+
+  <h2>Get the app</h2>
+  <h3>Android</h3>
+  <p>Download <a href="https://github.com/USAheliman/jetcat-ecu-logger/releases/latest/download/JetTraceRC.apk">JetTraceRC.apk</a> on your phone and open it. Android asks once to allow installs from your browser or Files app; allow it, install, then turn the setting off again if you like. After that, the app tells you when an update is ready.</p>
+  <h3>iPhone</h3>
+  <p>The iPhone app is on its way to the App Store. Until then, any phone or computer on the same Wi-Fi as the logger can open its pages in a web browser.</p>
+
+  <h2>Getting started</h2>
+  <ol>
+    <li>Charge the logger with any USB-C cable.</li>
+    <li>After a flight, plug the logger into the ECU's GSU socket, using the data cable that came with your JetCat GSU. The red light shows it's awake; yellow means it can hear the ECU.</li>
+    <li>Wait for the green light. It flashes while copying and stays on when the flight is saved.</li>
+    <li>Open the JetTrace RC app. It finds the logger over Bluetooth, and the new flight appears.</li>
+    <li>Give each model a name and photo on the Fleet page, and set its service interval.</li>
+  </ol>
+  <p>Every page in the app has a <strong>?</strong> button that explains what you're looking at.</p>
+
+  <h2>Questions</h2>
+  <details><summary>Will the logger change anything on my ECU?</summary><p>No. It only reads. It never changes an ECU setting or sends an engine command.</p></details>
+  <details><summary>Which ECUs does it work with?</summary><p>JetCat ECUs with a GSU socket. It has been tested with ECU version 6.4.2. If you're not sure about yours, email us the ECU type and version.</p></details>
+  <details><summary>Why are the shutdown reason and failsafes sometimes blank?</summary><p>The ECU clears them when it powers up. They're only shown when the logger is plugged in before the ECU is switched off after the flight.</p></details>
+  <details><summary>What cables do I need?</summary><p>None extra. The logger plugs into the ECU with the data cable that comes with your JetCat GSU, and charges from any USB-C cable and phone charger.</p></details>
+  <details><summary>The app can't find the logger.</summary><p>Check the logger's red light is on (charge it if not), that Bluetooth is on, and that the app has permission to use Bluetooth ("Nearby devices" on Android). Close and reopen the app, then try again within a few metres of the logger.</p></details>
+  <details><summary>Where are my flights kept, and how do I back them up?</summary><p>On your phone, inside the app. The app also makes daily, weekly and monthly backups and reminds you to save one off the phone. From the backups section in the app you can share a backup to Google Drive, OneDrive, iCloud or email, and to restore it on a new phone.</p></details>
+  <details><summary>How do I update the logger?</summary><p>When a new logger update is ready, the app shows it. Keep the logger near the phone and tap Update.</p></details>
+  <details><summary>Can I share a flight with someone?</summary><p>Yes. Each flight can be exported as an Excel report with plain-words checks and charts, ready to email or message.</p></details>
+
+  <h2>Contact</h2>
+  <p>Email <a href="mailto:hello@jettracerc.com">hello@jettracerc.com</a>. Dealers and clubs: ask about trade terms and club packs.</p>
+</div></main>
+
+<footer><div class="wrap">
+  <div>
+    <div><a href="index.html">Home</a><a href="demo/">Live demo</a><a href="support.html">Support</a><a href="privacy.html">Privacy</a><a href="mailto:hello@jettracerc.com">hello@jettracerc.com</a></div>
+    <p class="legal">JetTrace RC Ltd, registered in England and Wales, company number 17622491. Registered office: 3a Fernhills, Kings Langley, Hertfordshire, WD4 8PT.</p>
+    <p class="legal">Independent product, not made or endorsed by JetCat GmbH. JetCat is a trademark of JetCat GmbH.</p>
+  </div>
+  <div>&copy; 2026 JetTrace RC Ltd</div>
+</div></footer>
+</body>
+</html>
