@@ -1,0 +1,99 @@
+# iPhone app for the App Store: a signed build uploaded to App Store Connect, where it
+# appears under TestFlight (and can later be submitted for review).
+#
+# Needs four repository secrets (Settings -> Secrets and variables -> Actions), added by Mehul:
+#   ASC_KEY_ID, ASC_ISSUER_ID  - from App Store Connect -> Users and Access -> Integrations
+#   ASC_KEY_P8                 - the contents of the AuthKey_XXXX.p8 file (Admin role key)
+#   APPLE_TEAM_ID              - the 10-character Team ID (developer.apple.com -> Membership)
+# Without them the run stops at the first step with a note, so it is safe to leave enabled.
+#
+# Signing is "cloud managed": xcodebuild uses the API key to create the distribution
+# certificate and provisioning profile itself, so no certificate files live in the repo.
+# The build is the same app as ios.yml with JTRC_DISTRIBUTION=appstore (no Sideloadly
+# update check; updates come through the App Store / TestFlight).
+name: iPhone app (TestFlight)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths: [ "RELEASE.txt" ]       # each release also goes to TestFlight
+
+jobs:
+  testflight:
+    runs-on: macos-15
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check the App Store Connect secrets are set
+        id: ready
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::notice::App Store Connect secrets not set yet - nothing uploaded."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok == 'true'
+      - name: Version (RELEASE.txt line 1) and build number (minutes since 1 Jan 2026)
+        if: steps.ready.outputs.ok == 'true'
+        id: v
+        run: |
+          echo "version=$(head -1 RELEASE.txt | tr -d '\r ')" >> "$GITHUB_OUTPUT"
+          echo "build=$(( ( $(date -u +%s) - $(date -u -j -f "%Y-%m-%d %H:%M:%S" "2026-01-01 00:00:00" +%s) ) / 60 ))" >> "$GITHUB_OUTPUT"
+      - name: Generate the Xcode project (with the logger page and the demo)
+        if: steps.ready.outputs.ok == 'true'
+        working-directory: ios/App
+        run: |
+          brew install xcodegen
+          mkdir -p web/demo && cp ../../data/index.html web/index.html
+          (cd ../.. && python3 demo/build.py) && cp ../../site/demo/index.html ../../site/demo/data.json web/demo/
+          xcodegen generate
+      - name: API key file
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+      - name: Archive (signed, cloud-managed signing)
+        if: steps.ready.outputs.ok == 'true'
+        working-directory: ios/App
+        run: |
+          xcodebuild -project JetTraceRC.xcodeproj -scheme JetTraceRC -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/JetTraceRC.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="${{ steps.v.outputs.version }}" CURRENT_PROJECT_VERSION="${{ steps.v.outputs.build }}" \
+            JTRC_DISTRIBUTION=appstore \
+            archive | tail -40
+          test -d build/JetTraceRC.xcarchive
+      - name: Export and upload to App Store Connect
+        if: steps.ready.outputs.ok == 'true'
+        working-directory: ios/App
+        run: |
+          cat > ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/JetTraceRC.xcarchive \
+            -exportOptionsPlist ExportOptions.plist -exportPath build/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -40
+          echo "Uploaded ${{ steps.v.outputs.version }} (${{ steps.v.outputs.build }}). It shows in App Store Connect -> TestFlight after Apple's processing (usually 10-30 minutes)."
+      - name: Remove the key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

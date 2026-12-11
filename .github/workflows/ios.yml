@@ -6,7 +6,7 @@ name: iPhone app
 
 on:
   push:
-    paths: [ "ios/**", "data/index.html", "RELEASE.txt", ".github/workflows/ios.yml" ]
+    paths: [ "ios/**", "data/index.html", "demo/**", "RELEASE.txt", ".github/workflows/ios.yml" ]
   workflow_dispatch:
 
 permissions:
@@ -35,7 +35,8 @@ jobs:
         working-directory: ios/App
         run: |
           brew install xcodegen
-          mkdir -p web && cp ../../data/index.html web/index.html
+          mkdir -p web/demo && cp ../../data/index.html web/index.html
+          (cd ../.. && python3 demo/build.py) && cp ../../site/demo/index.html ../../site/demo/data.json web/demo/   # the app's demo
           xcodegen generate
       - name: Build (unsigned - Sideloadly signs it with the installer's Apple ID)
         working-directory: ios/App

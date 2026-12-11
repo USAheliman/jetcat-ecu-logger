@@ -879,7 +879,7 @@ function updatesCard(s){
     fw=`<div class="note">Connect to the logger to update its firmware from here.</div>`;
   }
   return `<div class="card s-green"><h2>Updates</h2><div class="sub">App version <b>${esc(appV)}</b>.</div>
-    <div class="btns"><button class="btn" onclick="AndroidApp.checkAppUpdate()">Check for app update</button></div>${fw}</div>`;
+    ${(window.__jclApp&&window.__jclApp.appStore)?'<div class="note">App updates come through the App Store.</div>':'<div class="btns"><button class="btn" onclick="AndroidApp.checkAppUpdate()">Check for app update</button></div>'}${fw}</div>`;
 }
 function installFw(tag,ver){
   const s=status||{};

@@ -28,7 +28,7 @@ struct RootView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             if model.showingWeb {
-                WebScreen(model: model)
+                WebScreen(model: model).id(model.demo)   // a fresh page when switching demo <-> flights
             } else {
                 HomeView(model: model, ble: ble)
             }
@@ -96,11 +96,23 @@ struct HomeView: View {
                     .padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
-            Button { model.updates.checkApp(manual: true) } label: {
-                Text("App version \(model.appVersion) · tap to check for updates")
-                    .font(.caption).foregroundColor(.secondary)
+            Button { model.showDemo() } label: {
+                Text("Try the demo: real flights, no logger needed")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
             }
-            .padding(.top, 4)
+            .buttonStyle(.bordered)
+            if AppModel.isAppStore {
+                Text("App version \(model.appVersion)")
+                    .font(.caption).foregroundColor(.secondary)
+                    .padding(.top, 4)
+            } else {
+                Button { model.updates.checkApp(manual: true) } label: {
+                    Text("App version \(model.appVersion) · tap to check for updates")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                .padding(.top, 4)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)

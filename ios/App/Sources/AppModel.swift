@@ -28,6 +28,11 @@ final class AppModel: NSObject, ObservableObject {
     lazy var updates = Updates(model: self)
 
     @Published var showingWeb = false
+    /// The demo: the bundled web demo (real flights from a BO105 and an Alouette) with no logger.
+    @Published var demo = false
+    /// App Store and TestFlight builds (JTRC_DISTRIBUTION=appstore) update through Apple, so
+    /// the "check for app update" (meant for Sideloadly installs) is left out.
+    static let isAppStore = (Bundle.main.object(forInfoDictionaryKey: "JTRCDistribution") as? String) == "appstore"
     @Published var toastText: String?
     weak var web: WKWebView?
     private var syncing = false
@@ -57,11 +62,19 @@ final class AppModel: NSObject, ObservableObject {
 
     func showWeb() {
         ble.stopScan()
+        demo = false
+        showingWeb = true
+    }
+
+    func showDemo() {
+        ble.stopScan()
+        demo = true
         showingWeb = true
     }
 
     func goHome() {
         showingWeb = false
+        demo = false
         if connected { ble.disconnect() }   // home = leave the logger; it can go back to sleep
         ble.scannerAutoDone = true          // and don't jump straight back onto it
         ble.startScan()
@@ -73,7 +86,7 @@ final class AppModel: NSObject, ObservableObject {
             showWeb()
             syncInBackground()
         case .idle, .failed:
-            if showingWeb { toast("Logger disconnected - showing the flights on this phone") }
+            if showingWeb && !demo { toast("Logger disconnected - showing the flights on this phone") }
         default: break
         }
     }
@@ -282,6 +295,7 @@ final class AppModel: NSObject, ObservableObject {
     /// State the page reads synchronously (pushed into window.__jclApp).
     func appState() -> JSONDict {
         ["version": appVersion,
+         "appStore": Self.isAppStore,
          "backup": backups.status(),
          "onedrive": ["ios": true, "configured": false, "flights": store.count()]]
     }
@@ -321,7 +335,7 @@ final class AppModel: NSObject, ObservableObject {
 
     /// After 20 new flights or 30 days: ask the owner to copy the flights off the phone.
     func maybeRemind() {
-        guard !reminderShown, showingWeb, let text = backups.reminderText() else { return }
+        guard !reminderShown, showingWeb, !demo, let text = backups.reminderText() else { return }
         reminderShown = true
         let a = UIAlertController(title: "Copy your flights off this phone",
             message: text + "\n\nIf this phone is lost or broken, a backup saved somewhere else (iCloud Drive, Google Drive, OneDrive, email, a PC...) is the only way to get them back.",

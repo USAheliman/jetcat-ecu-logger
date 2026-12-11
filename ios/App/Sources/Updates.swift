@@ -78,6 +78,10 @@ final class Updates {
     }
 
     func checkApp(manual: Bool) {
+        if AppModel.isAppStore {      // App Store / TestFlight: Apple delivers updates
+            if manual { model.toast("Updates come through the App Store.") }
+            return
+        }
         DispatchQueue.global(qos: .utility).async { [self] in
             do {
                 let mine = model.appVersion

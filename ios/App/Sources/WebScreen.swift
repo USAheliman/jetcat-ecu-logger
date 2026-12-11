@@ -72,10 +72,14 @@ struct WebScreen: UIViewRepresentable {
         let cfg = WKWebViewConfiguration()
         cfg.setURLSchemeHandler(PageScheme(), forURLScheme: "jcl")
         let ucc = cfg.userContentController
-        ucc.addUserScript(WKUserScript(source: Self.shim(state: JSON.text(model.appState())),
-                                       injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let proxy = WeakHandler(context.coordinator)
-        ucc.add(proxy, name: "ble")
+        // Demo: the web demo's own shim answers every request from its data.json; the page
+        // only needs the "app" channel, for its Exit demo link.
+        if !model.demo {
+            ucc.addUserScript(WKUserScript(source: Self.shim(state: JSON.text(model.appState())),
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            ucc.add(proxy, name: "ble")
+        }
         ucc.add(proxy, name: "app")
         let web = WKWebView(frame: .zero, configuration: cfg)
         web.uiDelegate = context.coordinator
@@ -84,8 +88,8 @@ struct WebScreen: UIViewRepresentable {
         web.backgroundColor = .systemBackground
         web.allowsBackForwardNavigationGestures = false
         model.web = web
-        web.load(URLRequest(url: URL(string: "jcl://app/")!))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { model.maybeRemind() }
+        web.load(URLRequest(url: URL(string: model.demo ? "jcl://app/demo/" : "jcl://app/")!))
+        if !model.demo { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { model.maybeRemind() } }
         return web
     }
 
@@ -131,15 +135,26 @@ final class WeakHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// Serves the bundled page at jcl://app/. Everything else the page needs comes through fetch().
+/// Serves the bundled page at jcl://app/ and the demo at jcl://app/demo/ (its page and the
+/// data.json its shim reads). Everything else the logger page needs comes through fetch().
 final class PageScheme: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let url = task.request.url ?? URL(string: "jcl://app/")!
         let path = url.path.isEmpty ? "/" : url.path
-        let file: URL? = (path == "/" || path == "/index.html") ? Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web") : nil
+        var file: URL?, type = "text/html; charset=utf-8"
+        switch path {
+        case "/", "/index.html":
+            file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web")
+        case "/demo", "/demo/", "/demo/index.html":
+            file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "web/demo")
+        case "/demo/data.json":
+            file = Bundle.main.url(forResource: "data", withExtension: "json", subdirectory: "web/demo")
+            type = "application/json"
+        default: file = nil
+        }
         if let f = file, let data = try? Data(contentsOf: f) {
             let r = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
-                                    headerFields: ["Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"])!
+                                    headerFields: ["Content-Type": type, "Cache-Control": "no-store"])!
             task.didReceive(r); task.didReceive(data); task.didFinish()
         } else {
             let r = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/plain"])!
