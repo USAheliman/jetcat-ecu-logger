@@ -21,7 +21,11 @@ on:
 
 jobs:
   testflight:
-    runs-on: macos-15
+    # Apple only accepts uploads built with Xcode 26 (iOS 26 SDK) or later.
+    runs-on: macos-26
+    defaults:
+      run:
+        shell: bash          # -eo pipefail: a failed xcodebuild fails the step even through | tail
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -45,6 +49,12 @@ jobs:
         run: |
           echo "version=$(head -1 RELEASE.txt | tr -d '\r ')" >> "$GITHUB_OUTPUT"
           echo "build=$(( ( $(date -u +%s) - $(date -u -j -f "%Y-%m-%d %H:%M:%S" "2026-01-01 00:00:00" +%s) ) / 60 ))" >> "$GITHUB_OUTPUT"
+      - name: Xcode 26
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -version
       - name: Generate the Xcode project (with the logger page and the demo)
         if: steps.ready.outputs.ok == 'true'
         working-directory: ios/App
