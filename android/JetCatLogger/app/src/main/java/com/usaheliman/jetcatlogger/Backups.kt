@@ -39,9 +39,9 @@ import java.util.zip.ZipOutputStream
 class Backups(
     private val store: FlightStore,
     private val appVersion: String,
-    private val clock: () -> Long = { System.currentTimeMillis() },
     // This phone's owner key and the loggers it owns (PhoneId), so a restored backup keeps them.
     private val phone: () -> JSONObject? = { null },
+    private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     private val dir = File(store.root, "backups").apply { mkdirs() }
     private val stateFile = File(dir, "state.json")

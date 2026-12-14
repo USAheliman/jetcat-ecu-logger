@@ -126,7 +126,7 @@ void noteEcuSerial(const String& serial) {
 bool setName(const String& raw) {
     String n = raw;
     n.trim();
-    if (n.length() > NAME_MAX) return false;
+    if (n.length() > LOGGER_NAME_MAX) return false;
     for (char c : n) if ((uint8_t)c < 0x20 || (uint8_t)c > 0x7E) return false;
     if (n == defaultName()) n = "";
     customName = n;

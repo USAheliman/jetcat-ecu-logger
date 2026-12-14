@@ -30,7 +30,7 @@ constexpr int      MAX_OWNERS     = 4;
 constexpr uint32_t CLAIM_WINDOW_MS  = 5UL * 60 * 1000;
 constexpr uint32_t INVITE_WINDOW_MS = 2UL * 60 * 1000;
 constexpr uint32_t RELEASE_HOLD_MS  = 10000;
-constexpr size_t   NAME_MAX = 20;
+constexpr size_t   LOGGER_NAME_MAX = 20;
 
 void begin(bool physicalWake);   // physicalWake: power-on, ECU or button (not the battery timer)
 void poll();                      // from loop(): button, windows, advert updates
