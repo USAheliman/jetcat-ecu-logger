@@ -36,6 +36,9 @@ final class AppModel: NSObject, ObservableObject {
     @Published var toastText: String?
     weak var web: WKWebView?
     private var syncing = false
+    /// Connected to someone else's logger (firmware 1.4+ owners): the pages may look, but
+    /// nothing is copied to this phone, and the phone's own flights are not mixed in.
+    private(set) var viewOnly = false
     private var reminderShown = false
     private var toastSeq = 0
 
@@ -51,6 +54,7 @@ final class AppModel: NSObject, ObservableObject {
         store = FlightStore(root: support)
         backups = Backups(store: store, appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")
         super.init()
+        backups.phone = { PhoneId.backupInfo() }
         // Fingerprint files from before, and back up anything not yet backed up.
         DispatchQueue.global(qos: .utility).async { [weak self] in
             self?.backups.backupIfChanged()
@@ -83,12 +87,65 @@ final class AppModel: NSObject, ObservableObject {
     func bleStateChanged(_ s: LoggerBle.State) {
         switch s {
         case .ready:
-            showWeb()
-            syncInBackground()
+            if showingWeb && !demo { syncInBackground(); return }   // back after a reconnect
+            // Owners (firmware 1.4+): find out whose logger this is before showing the pages.
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                let o = bleSync("GET", "/api/owner.json").flatMap { $0.0 == 200 ? JSON.dict($0.1) : nil }
+                DispatchQueue.main.async { [self] in
+                    noteOwner(o)
+                    if let o, o["you"] as? String == "unclaimed", o["claim_open"] as? Bool == true { askClaim(o) }
+                    else { showWeb(); syncInBackground() }
+                }
+            }
         case .idle, .failed:
             if showingWeb && !demo { toast("Logger disconnected - showing the flights on this phone") }
         default: break
         }
+    }
+
+    // MARK: owners (firmware 1.4+, src/owner.h)
+
+    /// Owner object from the logger (nil = firmware before owners: everything as before).
+    func noteOwner(_ o: JSONDict?) {
+        let was = viewOnly
+        viewOnly = (o?["you"] as? String) == "other"
+        if let o, let id = o["id"] as? String, let you = o["you"] as? String {
+            PhoneId.noteOwner(id: id, you: you)
+            objectWillChange.send()
+        }
+        if was && !viewOnly && connected { syncInBackground() }   // just became an owner
+    }
+
+    /// A new logger: offer to make this phone its owner (only while its claim window is open).
+    private func askClaim(_ o: JSONDict) {
+        let name = o["name"] as? String ?? "this logger"
+        let a = UIAlertController(title: "Make this phone the owner?",
+            message: "\(name) has no owner yet. Owner phones can copy its flights, delete them and change its settings; other phones can only look.\n\nYou can add up to 3 more phones later (Settings > Owner).",
+            preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Not now", style: .cancel) { _ in self.showWeb(); self.syncInBackground() })
+        a.addAction(UIAlertAction(title: "Make me the owner", style: .default) { _ in
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                let r = bleSync("POST", "/api/owner/claim")
+                let j = r.flatMap { JSON.dict($0.1) }
+                DispatchQueue.main.async { [self] in
+                    if r?.0 == 200 { noteOwner(j); toast("This phone now owns \(name)") }
+                    else { toast("Not claimed: \(j?["error"] as? String ?? "no answer")") }
+                    showWeb(); syncInBackground()
+                }
+            }
+        })
+        present(a)
+    }
+
+    /// Tapped a logger in the list: someone else's asks first.
+    func tapLogger(_ d: LoggerBle.Discovered) {
+        guard d.claimed && !d.mine else { ble.connect(d); return }
+        let a = UIAlertController(title: "Not your logger",
+            message: "\(d.name) belongs to someone else. You can look at its flights, but nothing is copied to this phone and nothing can be changed.\n\nConnect anyway?",
+            preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Connect", style: .default) { _ in self.ble.connect(d) })
+        present(a)
     }
 
     func toast(_ m: String) {
@@ -120,6 +177,14 @@ final class AppModel: NSObject, ObservableObject {
             }
             let code = r.code == 0 ? 200 : r.code
             var out = r.body
+            // Owner object on its way past (status, owner page, claim/remove/release).
+            if code == 200, path == "/api/status.json" || path.hasPrefix("/api/owner"), let j = JSON.dict(r.body) {
+                let o = path == "/api/status.json" ? j["owner"] as? JSONDict : j
+                if let o { DispatchQueue.main.async { self.noteOwner(o) } }
+            }
+            if self.viewOnly {
+                self.resolve(id, code, r.contentType.isEmpty ? "application/json" : r.contentType, out); return
+            }
             if code == 200 {
                 switch (m, path) {
                 case ("GET", "/api/flights.json"):
@@ -224,7 +289,7 @@ final class AppModel: NSObject, ObservableObject {
     private func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
 
     func syncInBackground() {
-        if syncing || updates.busy { return }
+        if syncing || updates.busy || viewOnly { return }
         syncing = true
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             defer { syncing = false }
@@ -309,6 +374,7 @@ final class AppModel: NSObject, ObservableObject {
         func s(_ i: Int) -> String { i < args.count ? (args[i] as? String ?? "\(args[i])") : "" }
         switch fn {
         case "home": goHome()
+        case "ownerChanged": noteOwner(JSON.dict(Data(s(0).utf8)))
         case "checkAppUpdate": updates.checkApp(manual: true)
         case "firmwareReleases": updates.firmwareList()
         case "installFirmware":
@@ -394,7 +460,10 @@ final class AppModel: NSObject, ObservableObject {
                 if let data = try? Data(contentsOf: u) { r = self.backups.restore(data) }
                 else { r = Backups.RestoreResult(ok: false, message: "Could not read that file.") }
                 DispatchQueue.main.async {
-                    let a = UIAlertController(title: r.ok ? "Restore backup" : "Restore failed", message: r.message, preferredStyle: .alert)
+                    let took = r.ok && PhoneId.restore(r.phone)
+                    let a = UIAlertController(title: r.ok ? "Restore backup" : "Restore failed",
+                        message: r.message + (took ? "\n\nThis phone now owns the same loggers as the phone that made the backup." : ""),
+                        preferredStyle: .alert)
                     a.addAction(UIAlertAction(title: "OK", style: .default))
                     self.present(a)
                     self.js("if(window.reloadAll)reloadAll()")

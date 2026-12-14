@@ -61,6 +61,7 @@ bool validKey(const String& key);
 // Heli names: ECU serial -> name, kept in /config/helis.txt as "serial=name" lines.
 String helisJson();                                  // {"3934":"BO 105", ...}
 bool setHeliName(const String& serial, const String& name);   // empty name = remove
+String heliName(const String& serial);                       // "" if not named
 
 // Per-heli service details and photo (Fleet page). Service: engine hours (ECU total run time)
 // at the last service, its date and an optional service interval, kept in

@@ -18,7 +18,11 @@ import Foundation
 
 final class Backups {
     struct Result { let ok: Bool; let made: Bool; let message: String }
-    struct RestoreResult { let ok: Bool; let message: String; var flightsAdded = 0 }
+    /// phone: the backed-up phone's owner key and owned loggers ({"key":..,"owned":[..]}), if any.
+    struct RestoreResult { let ok: Bool; let message: String; var flightsAdded = 0; var phone: JSONDict? = nil }
+    /// This phone's owner key and the loggers it owns (the app's PhoneId), put in every backup
+    /// so a restored backup keeps the ownership.
+    var phone: (() -> JSONDict?)? = nil
 
     static let info = "backup.json"
     static let day: Double = 24 * 3600 * 1000
@@ -141,9 +145,10 @@ final class Backups {
             put(rel, b)
             files[rel] = ["sha256": expected[rel]!, "size": b.count]
         }
-        let info: JSONDict = ["format": 1, "app": "JetTrace RC", "app_version": appVersion,
+        var info: JSONDict = ["format": 1, "app": "JetTrace RC", "app_version": appVersion,
                               "created": iso(clock()), "flights": store.keys(),
                               "deleted": store.deletedKeys().sorted(), "files": files]
+        if let p = phone?() { info["phone"] = p }
         put(Self.info, JSON.data(info))
         return (z.finish(), expected)
     }
@@ -312,7 +317,7 @@ final class Backups {
             if added == 0 && already > 0 { msg = "All \(already) flights in that backup are already on this phone." }
             else if already > 0 { msg = "Restored \(added) flights (\(already) were already on this phone)." }
             else { msg = "Restored \(added) flights." }
-            return RestoreResult(ok: true, message: msg, flightsAdded: added)
+            return RestoreResult(ok: true, message: msg, flightsAdded: added, phone: info["phone"] as? JSONDict)
         }
     }
 

@@ -20,6 +20,7 @@
 #include "power.h"
 #include "ecu_link.h"
 #include "leds.h"
+#include "owner.h"
 #include "logger.h"
 #include "net.h"
 #include "rtc_clock.h"
@@ -264,6 +265,7 @@ static bool doDownload() {
     char keyBuf[40];
     snprintf(keyBuf, sizeof(keyBuf), "%s-%04ld", serial.c_str(), runsOk);
     String key(keyBuf);
+    owner::noteEcuSerial(serial);   // the advert shows this model's name
     Con.printf("[dl] ECU serial %s, runs OK %ld, ECU system time %ld s -> key %s\n",
                   serial.c_str(), runsOk, sysTime, key.c_str());
 
@@ -525,6 +527,9 @@ static void printHelp() {
         "  net               WiFi, Bluetooth and firmware partition status\n"
         "  power             battery, wake reason, time left before sleep (battery build)\n"
         "  sleep             go to sleep now (battery build; wakes on ECU power or the button)\n"
+        "  owner             logger name, owner phones, claim window\n"
+        "  name <text>       rename the logger (up to 20 characters); 'name' alone = default\n"
+        "  unclaim           remove every owner phone (lost phone; same as holding the button 10 s)\n"
         "  stay on|off       keep awake for bench work (battery build; until reboot)\n"
         "The same commands can be sent over WiFi or Bluetooth: Console tab on the web page,\n"
         "or POST /api/console?cmd=...; recent output is at GET /api/console.");
@@ -614,8 +619,13 @@ static void handleCommand(String line) {
     }
     else if (cmd == "net") {
         Con.println("wifi: " + net::wifiStatus());
-        Con.printf("bluetooth: advertising as %s\n", cfg::DEVICE_NAME);
+        Con.println("bluetooth: advertising as " + owner::advertName());
     }
+    else if (cmd == "owner") Con.print(owner::consoleText());
+    else if (cmd == "name") {
+        if (!owner::setName(arg)) Con.println("up to 20 characters: letters, digits, spaces and - _ . ( )");
+    }
+    else if (cmd == "unclaim") owner::release("console command");
     else Con.println("unknown command - type help");
 }
 
@@ -672,6 +682,9 @@ void setup() {
     xloBuf = (char*)ps_malloc(cfg::XLO_BUF_SIZE);
     if (!xloBuf) xloBuf = (char*)malloc(cfg::XLO_BUF_SIZE);
     bool fsOk = store::begin();
+    // Every wake except the battery re-check timer means someone switched the model on or
+    // pressed the button: that opens the 5-minute claim window (owner.h).
+    owner::begin(strcmp(power::wakeReason(), "battery re-check timer") != 0);
     ecu.begin(ledsIdle);
     rtcclock::begin();
     net::begin();
@@ -700,6 +713,19 @@ void loop() {
     pollConsole();
     net::poll();
     power::poll();
+    owner::poll();
+
+    // Owners cleared with the button: all three LEDs flash fast for 3 s, then the usual display.
+    static bool wasFlashing = false;
+    if (owner::flashing()) {
+        if (!wasFlashing) leds.set(LedMode::FastFlash, LedMode::FastFlash, LedMode::FastFlash);
+        wasFlashing = true;
+    } else if (wasFlashing) {
+        wasFlashing = false;
+        if (state == State::Saved) showSaved();
+        else if (state == State::Fault) showFault();
+        else showIdle();
+    }
 
     // A new firmware confirms itself after running 60 s without crashing (rollback guard).
     static bool fwConfirmed = false;
@@ -711,12 +737,13 @@ void loop() {
     switch (state) {
         case State::Idle: {
             static uint32_t lastLeds = 0;   // gauge / charging display can change while idle
-            if (millis() - lastLeds >= 250) { lastLeds = millis(); showIdle(); }
+            if (millis() - lastLeds >= 250 && !owner::flashing()) { lastLeds = millis(); showIdle(); }
             if (millis() - lastProbe >= cfg::PROBE_INTERVAL_MS) {
                 lastProbe = millis();
                 Reply r = ecu.query(Cmd::RTY);
                 if (!r.timeout && r.ok) {
                     Con.println("[ecu] connected: " + r.raw);
+                    owner::ecuConnected(true);
                     state = State::Download;
                 }
             }
@@ -744,6 +771,7 @@ void loop() {
                 if (!r.timeout) lastReply = millis();
                 if (millis() - lastReply > cfg::UNPLUG_TIMEOUT_MS) {
                     Con.println("[ecu] unplugged");
+                    owner::ecuConnected(false);
                     state = State::Idle;
                     showIdle();
                 }

@@ -18,6 +18,7 @@
 #include "console.h"
 #include "power.h"
 #include "logger.h"
+#include "owner.h"
 #include "store.h"
 
 WebServer httpServer(80);
@@ -136,6 +137,12 @@ static void sendErr(int code, const char* msg) {
     g_router.send(code, "application/json", String("{\"ok\":false,\"error\":\"") + msg + "\"}");
 }
 
+// Who is asking. Home WiFi counts as the owner (the owner set it up); over Bluetooth the
+// phone app says who it is in the X-Phone header (owner.h).
+static bool trusted() { return !g_router.viaBle(); }
+static String phoneKey() { return g_router.header("X-Phone"); }
+static owner::Role role() { return trusted() ? owner::Role::Owner : owner::roleOf(phoneKey()); }
+
 static void hIndex() {
     size_t len = index_html_end - index_html_start;
     if (len && index_html_start[len - 1] == 0) --len;   // embed_txtfiles adds a terminating NUL
@@ -170,7 +177,8 @@ static void hStatus() {
                                      power::charge() == power::Charge::Full ? "charged" :
                                      power::charge() == power::Charge::NotCharging ? "no" : "unknown") + "\"" +
          ",\"wake\":\"" + String(power::wakeReason()) + "\",\"awake_s_left\":" + String(power::awakeSecondsLeft()) +
-         ",\"stay\":" + String(power::stayAwake() ? "true" : "false") + ",\"ecu_present\":" + String(power::ecuPresent() ? "true" : "false") + "}";
+         ",\"stay\":" + String(power::stayAwake() ? "true" : "false") + ",\"ecu_present\":" + String(power::ecuPresent() ? "true" : "false") + "},";
+    j += "\"owner\":" + owner::json(phoneKey(), trusted());
     sendJson(j + "}");
 }
 
@@ -425,6 +433,41 @@ static void hBleOtaEnd() {
     else sendErr(500, err.c_str());
 }
 
+// ---------------------------------------------------------------- owners (owner.h)
+static void hOwner() { sendJson(owner::json(phoneKey(), trusted())); }
+
+// POST /api/owner/claim  (headers X-Phone, X-Phone-Name): become an owner while the claim
+// window (unclaimed logger) or an owner's "add a phone" window is open.
+static void hClaim() {
+    if (trusted()) { sendErr(400, "claim from the phone app over Bluetooth"); return; }
+    String r = owner::claim(phoneKey(), g_router.header("X-Phone-Name"));
+    if (r == "ok" || r == "already") { sendJson(owner::json(phoneKey(), false)); return; }
+    String msg = r == "full" ? "this logger already has 4 phones - remove one first"
+               : r == "bad_key" ? "the app did not identify this phone - update the app"
+               : owner::claimed() ? "this logger belongs to someone else - ask its owner to add your phone"
+               : "claiming is only possible for 5 minutes after the model is switched on - switch it off and on again";
+    g_router.send(403, "application/json", "{\"ok\":false,\"code\":\"" + r + "\",\"error\":\"" + msg + "\"}");
+}
+static void hInvite() {
+    if (!owner::claimed()) { sendErr(409, "claim the logger first"); return; }
+    owner::openInvite();
+    sendJson(owner::json(phoneKey(), trusted()));
+}
+static void hRemovePhone() {
+    if (!owner::removePhone(g_router.arg("id"))) { sendErr(404, "no such phone"); return; }
+    sendJson(owner::json(phoneKey(), trusted()));
+}
+static void hRelease() {
+    owner::release(trusted() ? "released over WiFi" : "released from the app");
+    sendJson(owner::json(phoneKey(), trusted()));
+}
+static void hName() {
+    if (!owner::setName(g_router.arg("name"))) { sendErr(400, "up to 20 letters, digits, spaces or - _ . ( )"); return; }
+    sendJson(owner::json(phoneKey(), trusted()));
+}
+
+void refreshAdvert(const String& name, uint8_t flags, const String& id4) { bleSetAdvert(name, flags, id4); }
+
 // ---------------------------------------------------------------- remote console
 // GET /api/console?since=N  -> {"first":..,"next":..,"text":".."}; poll with since=next.
 // Up to 4 KB per reply (keeps Bluetooth replies short); ask again while next < total.
@@ -465,8 +508,19 @@ static void hNotFound() { g_router.send(404, "text/plain", "not found"); }
 
 // ---------------------------------------------------------------- begin / poll
 // Every request from a phone or browser restarts the battery build's 10-minute awake timer.
-static void onRoute(const char* path, HTTPMethod m, WebServer::THandlerFunction fn) {
-    g_router.on(path, m, [fn]() { power::noteActivity(); fn(); });
+// LOOK routes are open to every phone; the rest only to an owner once the logger is claimed
+// (an unclaimed logger is open to all, as before owners existed - older apps keep working).
+enum class Access : uint8_t { Look, Owner };
+static void onRoute(const char* path, HTTPMethod m, WebServer::THandlerFunction fn, Access a = Access::Owner) {
+    g_router.on(path, m, [fn, a]() {
+        power::noteActivity();
+        if (a == Access::Owner && role() == owner::Role::Other) {
+            g_router.send(403, "application/json",
+                          "{\"ok\":false,\"code\":\"not_owner\",\"error\":\"this logger belongs to someone else - you can look, not change\"}");
+            return;
+        }
+        fn();
+    });
 }
 
 void begin() {
@@ -474,21 +528,28 @@ void begin() {
     wifiSsid = prefs.getString("ssid", "");
     wifiPass = prefs.getString("pass", "");
 
-    onRoute("/", HTTP_GET, hIndex);
-    onRoute("/index.html", HTTP_GET, hIndex);
-    onRoute("/api/status.json", HTTP_GET, hStatus);
-    onRoute("/api/flights.json", HTTP_GET, hFlights);
-    onRoute("/api/flight.json", HTTP_GET, hFlightJson);
-    onRoute("/api/flight.csv", HTTP_GET, hFlightCsv);
+    const Access L = Access::Look;
+    onRoute("/", HTTP_GET, hIndex, L);
+    onRoute("/index.html", HTTP_GET, hIndex, L);
+    onRoute("/api/status.json", HTTP_GET, hStatus, L);
+    onRoute("/api/flights.json", HTTP_GET, hFlights, L);
+    onRoute("/api/flight.json", HTTP_GET, hFlightJson, L);
+    onRoute("/api/flight.csv", HTTP_GET, hFlightCsv, L);
     onRoute("/api/flight.raw", HTTP_GET, hFlightRaw);
-    onRoute("/api/flight.gz", HTTP_GET, hFlightGz);
+    onRoute("/api/flight.gz", HTTP_GET, hFlightGz);       // how the app copies flights: owners only
     onRoute("/api/held", HTTP_POST, hHeld);
-    onRoute("/api/store.json", HTTP_GET, hStore);
+    onRoute("/api/store.json", HTTP_GET, hStore, L);
     onRoute("/api/delete", HTTP_POST, hDelete);
-    onRoute("/api/helis.json", HTTP_GET, hHelis);
-    onRoute("/api/heliinfo.json", HTTP_GET, hHeliInfo);
+    onRoute("/api/helis.json", HTTP_GET, hHelis, L);
+    onRoute("/api/heliinfo.json", HTTP_GET, hHeliInfo, L);
     onRoute("/api/heliinfo", HTTP_POST, hSetHeliInfo);
-    onRoute("/api/photo", HTTP_GET, hPhoto);
+    onRoute("/api/photo", HTTP_GET, hPhoto, L);
+    onRoute("/api/owner.json", HTTP_GET, hOwner, L);
+    onRoute("/api/owner/claim", HTTP_POST, hClaim, L);
+    onRoute("/api/owner/invite", HTTP_POST, hInvite);
+    onRoute("/api/owner/remove", HTTP_POST, hRemovePhone);
+    onRoute("/api/owner/release", HTTP_POST, hRelease);
+    onRoute("/api/owner/name", HTTP_POST, hName);
     onRoute("/api/photo", HTTP_POST, hSetPhoto);
     onRoute("/api/heli", HTTP_POST, hSetHeli);
     onRoute("/api/time", HTTP_POST, hTime);
@@ -508,7 +569,7 @@ void begin() {
     if (cfg::RADIOS_ALWAYS_ALLOWED) {
         startWifi();
         startHttpIfReady();
-        bleStart(cfg::DEVICE_NAME);
+        bleStart(owner::advertName().c_str());
     }
     Con.printf("[ota] running from %s, image state %s\n", esp_ota_get_running_partition()->label, otaStateName());
 }

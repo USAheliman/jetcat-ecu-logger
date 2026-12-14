@@ -228,6 +228,9 @@ function battText(s){const p=s&&s.power;if(!p||!(p.battery_mv>0))return "";
   return `battery ${(p.battery_mv/1000).toFixed(2)} V (~${battPct(p.battery_mv)}%)${p.low?" LOW":""}${c}`;}
 function viaText(v){return v==="ble"?"Bluetooth":v==="phone"?"Copies on this phone":v==="demo"?"demo":"WiFi";}
 function heliName(serial){return helis[serial]||("ECU "+serial);}
+// Owners (firmware 1.4+): status.owner.you is "owner", "other" (someone else's logger: look only)
+// or "unclaimed". Older firmware has no owner object: everything allowed, as before.
+function viewOnly(s){s=s||status;return !!(s&&s.owner&&s.owner.you==="other");}
 // One colour per heli (by ECU serial, in sorted order), used on its chips, cards and list rows.
 const HELI_COLOURS=["#2563eb","#ea580c","#7c3aed","#0d9488","#db2777","#16a34a","#ca8a04","#0891b2"];
 // Service hours: engine total from the ECU (latest flight) minus the total at the last service.
@@ -662,7 +665,7 @@ async function showFlight(key){
   <div class="card s-teal" id="charts"><div class="sub">Loading log…</div></div>
   <div class="card"><div class="btns">
     <button class="btn primary" onclick="exportFlightReport('${esc(key)}')">Flight report (Excel)</button>
-    <button class="btn danger" onclick="deleteFlight('${esc(key)}')">Delete</button></div></div>`;
+    ${viewOnly()?"":`<button class="btn danger" onclick="deleteFlight('${esc(key)}')">Delete</button>`}</div></div>`;
   flightCharts($("#charts"),f,"c");
 }
 
@@ -756,7 +759,7 @@ function drawTrends(){
 function settingsView(){
   const s=status||{}, serials=Object.keys(bySerial());
   const allSerials=[...new Set([...serials,...Object.keys(helis)])];
-  const canEdit=s.via!=="phone";
+  const canEdit=s.via!=="phone"&&!viewOnly(s);
   return `<div class="card s-violet"><h2>Models</h2><div class="sub">Each ECU is fixed to its turbine, so its serial number identifies the model.
     Name, photo and service hours are kept on the logger${IN_APP?" and copied to this phone":""}.</div>
     ${allSerials.length?allSerials.map(sr=>{const i=heliInfo[sr]||{}, tot=engineHours(sr), ph=photos[sr];
@@ -777,9 +780,10 @@ function settingsView(){
       </div>
       ${canEdit?`<div class="btns">${tot!=null?`<button class="btn" onclick="servicedNow('${esc(sr)}')">Serviced now (${tot.toFixed(1)} h, today)</button>`:""}
         <button class="btn primary" onclick="saveService('${esc(sr)}')">Save service</button></div>`
-        :`<div class="note">Connect to the logger to change these.</div>`}
+        :`<div class="note">${viewOnly(s)?"Only the logger's owner can change these.":"Connect to the logger to change these."}</div>`}
     </div>`;}).join(""):`<div class="note">Models appear here once a flight has been downloaded.</div>`}
   </div>
+  ${ownerCard(s)}
   ${appCard()}
   ${backupCard()}
   ${updatesCard(s)}
@@ -795,17 +799,72 @@ function settingsView(){
     </div>
     <div class="note">Last download: ${esc(s.last)}</div>
     ${s.flash_free_kb!=null?`<div class="note">The logger never runs out of room: when its memory is nearly full it removes the oldest flights${IN_APP?" this phone already holds":" a phone app already holds"} (the full log and raw ECU data first, the summary last).${IN_APP?" Every flight stays on this phone.":""}</div>`:""}
-    <div class="btns"><button class="btn primary" onclick="downloadNow()">Download from ECU now</button>
+    <div class="btns">${viewOnly(s)?"":`<button class="btn primary" onclick="downloadNow()">Download from ECU now</button>`}
       <button class="btn" onclick="exportSummary()">Export all flights (CSV)</button></div>
   </div>
-  <div class="card s-blue"><h2>Home WiFi</h2><div class="sub">For viewing in a browser at home and for firmware updates from PlatformIO.
+  ${viewOnly(s)?"":`<div class="card s-blue"><h2>Home WiFi</h2><div class="sub">For viewing in a browser at home and for firmware updates from PlatformIO.
     ${s.wifi&&s.wifi.connected?`Connected to ${esc(s.wifi.ssid)}, <b>http://${esc(s.wifi.ip)}</b>`:s.wifi&&s.wifi.ssid?`Saved: ${esc(s.wifi.ssid)} (not connected)`:"Not set."}</div>
     <label for="ws">Network name</label><input id="ws" value="${esc((s.wifi&&s.wifi.ssid)||"")}" autocomplete="off">
     <label for="wp">Password</label><input id="wp" type="password" autocomplete="off">
     <div class="btns"><button class="btn" onclick="saveWifi()">Save</button>
     ${s.via!=="ble"?`<button class="btn" onclick="location.href='/ota'">Firmware update…</button>`:""}</div>
-  </div>`}`;
+  </div>`}`}`;
 }
+// The logger's name and the phones that own it (firmware 1.4+). Only owner phones can copy
+// flights, delete them or change settings; other phones can look. A new logger can be claimed
+// for 5 minutes after the model is switched on; an owner adds further phones (up to 4).
+function mmss(n){n=Math.max(0,n|0);return Math.floor(n/60)+":"+String(n%60).padStart(2,"0");}
+function ownerCard(s){
+  const o=s&&s.owner;
+  if(!o||s.via==="phone")return "";
+  const ble=s.via==="ble", mine=o.you==="owner";
+  const nameRow=(mine||o.you==="unclaimed")?`<label for="lname">Logger name (shown in the app's list)</label>
+    <div class="row"><input id="lname" value="${esc(o.name)}" maxlength="20" placeholder="${esc(o.default_name)}">
+    <button class="btn" onclick="saveLoggerName()">Save</button></div>
+    <div class="note">Advertised as <b>${esc(o.advert)}</b>. The model name is added from the ECU it was last plugged into.</div>`:"";
+  let body="";
+  if(o.you==="unclaimed"){
+    body=`<div class="sub"><b>${esc(o.name)}</b> has no owner yet, so any phone nearby can copy its flights and change it.
+      Make this phone its owner, and other phones can only look.</div>
+      ${ble&&IN_APP?(o.claim_open?`<div class="btns"><button class="btn primary" onclick="claimLogger()">Make this phone the owner</button></div>
+        <div class="note">Open for another ${mmss(o.claim_s)}.</div>`
+        :`<div class="note">To claim it, switch the model off and on again (or press the logger's button), then come back here within 5 minutes.</div>`)
+        :`<div class="note">Claim it from the JetTrace RC app over Bluetooth.</div>`}`;
+  }else if(o.you==="other"){
+    body=`<div class="sub"><b>${esc(o.name)}</b> belongs to someone else. You can look at its flights; copying them, deleting and changing settings are only for its owner.</div>
+      ${o.invite_open&&ble&&IN_APP?`<div class="note">Its owner has opened "Add a phone" (${mmss(o.invite_s)} left).</div>
+        <div class="btns"><button class="btn primary" onclick="claimLogger()">Add this phone as an owner</button></div>`
+        :`<div class="note">If it's yours, or the owner wants to share it: on an owner phone, tap <b>Add a phone</b> in Settings, then tap the button that appears here.</div>`}`;
+  }else{
+    const list=(o.owners||[]).map(p=>`<div class="row" style="margin:6px 0"><div>${esc(p.name)}${p.you?" <b>(this phone)</b>":""}
+        <span class="sub">· ${esc(p.id)}</span></div>
+      <button class="btn danger" onclick="removeOwner('${esc(p.id)}','${esc(p.name)}',${p.you?"true":"false"})">${p.you?"Leave":"Remove"}</button></div>`).join("");
+    body=`<div class="sub">${ble?"This phone is an owner of":"Owners of"} <b>${esc(o.name)}</b> (${o.count} of ${o.max} phones). Other phones can only look.</div>
+      ${list}
+      ${o.invite_open?`<div class="note"><b>Add a phone is open</b> for ${mmss(o.invite_s)}: on the other phone, connect to ${esc(o.name)} in the app and tap <b>Add this phone as an owner</b>.</div>`
+        :o.count<o.max?`<div class="btns"><button class="btn" onclick="inviteOwner()">Add a phone…</button></div>`:`<div class="note">4 phones is the most; remove one to add another.</div>`}
+      <div class="btns"><button class="btn danger" onclick="releaseLogger()">Release this logger…</button></div>
+      <div class="note">Release before selling or giving the logger away. If every owner phone is lost: hold the logger's button for 10 seconds (all the lights flash), or type <b>unclaim</b> in the USB console.</div>`;
+  }
+  return `<div class="card s-teal"><h2>Owner</h2>${body}${nameRow}</div>`;
+}
+async function ownerPost(path,params,done){
+  try{const o=await post(path,params);if(status)status.owner=o;if(done)toast(done);render();
+    if(window.AndroidApp&&AndroidApp.ownerChanged)AndroidApp.ownerChanged(JSON.stringify(o));}
+  catch(e){alert(e.message);}
+}
+function claimLogger(){ownerPost("/api/owner/claim",null,"This phone is now an owner");}
+function inviteOwner(){ownerPost("/api/owner/invite",null,"Add a phone: open for 2 minutes");}
+function saveLoggerName(){ownerPost("/api/owner/name",{name:$("#lname").value.trim()},"Saved");}
+function removeOwner(id,nm,self){
+  if(!confirm(self?"Stop being an owner of this logger? This phone can then only look at it.":`Remove ${nm} as an owner? It can then only look at this logger.`))return;
+  ownerPost("/api/owner/remove",{id},self?"This phone is no longer an owner":"Removed");
+}
+function releaseLogger(){
+  if(!confirm("Release this logger? Every owner phone is removed, and the next phone to claim it (within 5 minutes of the model being switched on) becomes its owner. Its flights stay on it."))return;
+  ownerPost("/api/owner/release",null,"Released");
+}
+
 // In the phone app: where the flights are copied to (OneDrive), from the app itself.
 function appCard(){
   if(!IN_APP)return "";
@@ -860,7 +919,9 @@ function updatesCard(s){
   let appV="?";try{appV=AndroidApp.appVersion();}catch(e){}
   const ble=s.via==="ble", board=s.board||"";
   let fw="";
-  if(ble){
+  if(ble&&viewOnly(s)){
+    fw=`<div class="note">Only the logger's owner can update its firmware.</div>`;
+  }else if(ble){
     fw=`<h2 style="margin-top:14px">Logger firmware</h2><div class="sub">Running <b>${esc(s.fw||"?")}</b>${board?" ("+esc(board)+")":""}.</div>
     <div id="fwprog">${fwProgHtml()}</div>`;
     if(!board)fw+=`<div class="note">This logger's firmware is older than the update feature: install it once with PlatformIO, then updates work from here.</div>`;
@@ -1526,7 +1587,7 @@ async function exportTrends(){
 // you are on; "Back" returns to it.
 const HELP_TOPICS=[
   ["overview","Getting started"],["fleet","Fleet tab"],["model","Model page"],["flights","Flights tab"],
-  ["flight","A flight's page"],["trends","Trends tab"],["settings","Settings tab"],["console","Console tab"],
+  ["flight","A flight's page"],["trends","Trends tab"],["settings","Settings tab"],["owners","Owners: your logger and others"],["console","Console tab"],
   ["logger","The logger and its lights"],["excel","Excel downloads"],["updates","Updating the app and logger"],
   ["glossary","What the words mean"],["trouble","If something isn't working"]];
 const H=(t,body)=>`<h3>${t}</h3>${body}`;
@@ -1658,6 +1719,20 @@ ${H("The measures, and what a change can mean",`<ul>
 ${H("Choosing what's shown",`<p>Pick the model at the top. The Trends tab follows the model and date filters you set on the Flights tab; "Show all dates" clears the dates. The usual range is always worked out from all of the model's earlier flights, whatever dates are shown.</p>`)}
 ${H("Download",`<p><b>Trends workbook, all models (Excel)</b> saves a summary of every model and a sheet per model with all its flights, the usual ranges and flags, and charts. See <a onclick="openHelp('excel')">Excel downloads</a>.</p>`)}`,
 
+owners:`
+<p class="lead">At the field there may be several loggers nearby. Each one has its own name, and belongs to the phones that claimed it, so nobody copies, deletes or changes someone else's by mistake.</p>
+${H("Names",`<p>Every logger is called <b>JetTrace-</b> and four letters and digits of its own (printed on its label), for example <b>JetTrace-A3F7</b>.
+The list also shows the name of the model it was last plugged into, e.g. <b>JetTrace-A3F7 · BO105</b>. An owner can rename it in Settings &gt; Owner (up to 20 characters).</p>`)}
+${H("Claiming a new logger",`<p>A new logger has no owner. Switch the model on (or press the logger's button), and within 5 minutes connect to it from the app: it asks <b>Make this phone the owner?</b>
+Only that phone (and the phones it adds) can then copy flights, delete them, change names, photos and settings, set up WiFi and update the firmware.</p>
+<p>The 5-minute window means someone across the pits can't claim your logger: you have to switch the model on or press the button.</p>`)}
+${H("More phones",`<p>Up to 4 phones can own a logger. On an owner phone, open Settings &gt; Owner and tap <b>Add a phone</b>; within 2 minutes, connect from the other phone and tap <b>Add this phone as an owner</b>.
+A backup restored onto a new phone keeps the ownership.</p>`)}
+${H("Someone else's logger",`<p>The app lists your own loggers first. Others are greyed and marked <b>Someone else's · look only</b>: you can connect and look at the flights, but nothing is copied to your phone and nothing can be changed.
+The app only connects to a logger by itself if it's yours.</p>`)}
+${H("Selling it, or a lost phone",`<p>Before selling or giving a logger away, tap <b>Release this logger</b> in Settings &gt; Owner: every owner phone is removed and the next phone to claim it becomes its owner. Its flights stay on it.</p>
+<p>If every owner phone is lost, hold the logger's button for 10 seconds until all three lights flash, or type <b>unclaim</b> in the USB console. Then claim it again.</p>`)}
+`,
 settings:`
 <p class="lead">Settings is where you name your models, add photos and service hours, update the app and logger, and see the logger's details.</p>
 ${H("Models",`<p>One section for each ECU the logger has seen (listed by its serial and engine total).</p><ul>
@@ -1846,7 +1921,7 @@ async function pollStatus(){
       p.style.display="none";
       $("#status").textContent=status.via==="phone"?`${status.flights} flight${status.flights===1?"":"s"} on this phone · logger not connected`:
         `${status.flights} flight${status.flights===1?"":"s"} · ${viaText(status.via)}`+(battText(status)?" · "+battText(status):"")+
-        (status.state==="Fault"?" · last download failed":"");
+        (status.state==="Fault"?" · last download failed":"")+(viewOnly(status)?" · someone else's logger: look only":"");
     }
     if(wasDownloading&&!status.downloading) await loadFlights();
     wasDownloading=status.downloading;

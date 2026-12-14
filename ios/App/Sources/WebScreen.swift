@@ -49,6 +49,7 @@ struct WebScreen: UIViewRepresentable {
         backupStatus: function(){ return JSON.stringify(st().backup || {}); },
         oneDriveStatus: function(){ return JSON.stringify(st().onedrive || {}); },
         home: function(){ call('home'); },
+        ownerChanged: function(j){ call('ownerChanged', [String(j)]); },
         checkAppUpdate: function(){ call('checkAppUpdate'); },
         firmwareReleases: function(){ call('firmwareReleases'); },
         installFirmware: function(tag, board){ call('installFirmware', [String(tag), String(board)]); },

@@ -40,6 +40,8 @@ class Backups(
     private val store: FlightStore,
     private val appVersion: String,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    // This phone's owner key and the loggers it owns (PhoneId), so a restored backup keeps them.
+    private val phone: () -> JSONObject? = { null },
 ) {
     private val dir = File(store.root, "backups").apply { mkdirs() }
     private val stateFile = File(dir, "state.json")
@@ -154,6 +156,7 @@ class Backups(
                 .put("flights", JSONArray(keys))
                 .put("deleted", JSONArray(store.deletedKeys().sorted()))
                 .put("files", files)
+            phone()?.let { info.put("phone", it) }
             put(INFO, info.toString(1).toByteArray())
         }
         return expected
@@ -264,7 +267,8 @@ class Backups(
     }
 
     // ── Restore ─────────────────────────────────────────────────────
-    class RestoreResult(val ok: Boolean, val message: String, val flightsAdded: Int = 0)
+    /** phone: the backed-up phone's owner key and owned loggers ({"key":..,"owned":[..]}), if any. */
+    class RestoreResult(val ok: Boolean, val message: String, val flightsAdded: Int = 0, val phone: JSONObject? = null)
 
     /** Reads a backup file and adds everything the phone hasn't got. Nothing on the phone is
      *  replaced. The whole file is checked against its own fingerprints first. */
@@ -334,7 +338,7 @@ class Backups(
             already > 0 -> "Restored $added flights ($already were already on this phone)."
             else -> "Restored $added flights."
         }
-        return RestoreResult(true, msg, added)
+        return RestoreResult(true, msg, added, info.optJSONObject("phone"))
     }
 
     // ── helpers ─────────────────────────────────────────────────────
