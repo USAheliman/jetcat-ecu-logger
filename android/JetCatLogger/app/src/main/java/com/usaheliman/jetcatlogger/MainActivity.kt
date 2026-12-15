@@ -103,10 +103,13 @@ class MainActivity : AppCompatActivity() {
         root = FrameLayout(this)
         setContentView(root)
         // Android 15 draws apps edge to edge (under the status and navigation bars): keep the
-        // home screen and the pages clear of them, and of any camera cut-out.
+        // home screen and the pages clear of them, and of any camera cut-out. Edge to edge, the
+        // keyboard no longer shrinks the window by itself, so its height is padded too (or it
+        // covers the Console's command line).
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(b.left, b.top, b.right, b.bottom)
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, ime.bottom))
             WindowInsetsCompat.CONSUMED
         }
         androidx.core.content.ContextCompat.registerReceiver(this, sharedReceiver,
