@@ -661,6 +661,12 @@ static void pollConsole() {
 }
 
 // ---------------------------------------------------------------- main loop
+// Loop task stack: 16 KB (Arduino default 8 KB). A phone copying a flight (/api/flight.gz)
+// runs the ROM deflate (about 5.6 KB of stack) inside a Bluetooth request that can itself be
+// served from inside an ECU query (EcuLink idle -> net::poll). With 8 KB that overflowed
+// ("Stack canary watchpoint triggered (loopTask)", 15 Dec 2026 on logger 9B38).
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 void setup() {
 #if ARDUINO_USB_CDC_ON_BOOT
     // XIAO: the console is the chip's own USB port. With a PC attached but no monitor open,
