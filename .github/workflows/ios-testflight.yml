@@ -15,6 +15,11 @@ name: iPhone app (TestFlight)
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "App version for this TestFlight build (blank = RELEASE.txt line 1). A test build of the next version, e.g. 1.4.0, without changing RELEASE.txt."
+        required: false
+        default: ""
   push:
     branches: [ main ]
     paths: [ "RELEASE.txt" ]       # each release also goes to TestFlight
@@ -47,7 +52,9 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         id: v
         run: |
-          echo "version=$(head -1 RELEASE.txt | tr -d '\r ')" >> "$GITHUB_OUTPUT"
+          V="${{ github.event.inputs.version }}"
+          [ -n "$V" ] || V="$(head -1 RELEASE.txt | tr -d '\r ')"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "build=$(( ( $(date -u +%s) - $(date -u -j -f "%Y-%m-%d %H:%M:%S" "2026-01-01 00:00:00" +%s) ) / 60 ))" >> "$GITHUB_OUTPUT"
       - name: Xcode 26
         if: steps.ready.outputs.ok == 'true'
