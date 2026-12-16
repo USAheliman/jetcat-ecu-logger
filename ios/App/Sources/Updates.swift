@@ -47,17 +47,23 @@ final class Updates {
     private func err(_ m: String) -> NSError { NSError(domain: "Updates", code: 1, userInfo: [NSLocalizedDescriptionKey: m]) }
 
     /// Published releases, newest first (drafts and the dev pre-releases left out).
-    private func releases() throws -> [Release] {
+    /// The latest test build (firmware.yml): a pre-release named dev-<commit>.
+    static let testTag = "firmware-test"
+
+    /// Published releases, newest first. test = also the firmware-test pre-release
+    /// (Settings > Updates > Show test builds).
+    private func releases(test: Bool = false) throws -> [Release] {
         guard let arr = JSON.array(try httpGet(Self.releasesApi + "?per_page=20")) else { throw err("unreadable release list") }
         var out: [Release] = []
         for case let r as JSONDict in arr {
-            if r["draft"] as? Bool == true || r["prerelease"] as? Bool == true { continue }
+            let isTest = (r["tag_name"] as? String) == Self.testTag
+            if r["draft"] as? Bool == true || (r["prerelease"] as? Bool == true && !(test && isTest)) { continue }
             var assets: [String: String] = [:]
             for case let a as JSONDict in r["assets"] as? [Any] ?? [] {
                 if let n = a["name"] as? String, let u = a["browser_download_url"] as? String { assets[n] = u }
             }
             let tag = r["tag_name"] as? String ?? ""
-            out.append(Release(tag: tag, version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag,
+            out.append(Release(tag: tag, version: isTest ? (r["name"] as? String ?? "test build") : tag.hasPrefix("v") ? String(tag.dropFirst()) : tag,
                                notes: r["body"] as? String ?? "", date: String((r["published_at"] as? String ?? "").prefix(10)),
                                assets: assets))
         }
@@ -114,16 +120,17 @@ final class Updates {
     // MARK: firmware
 
     /// Release list for the Settings page: window.__fwReleases({releases:[...]}) or {error}.
-    func firmwareList() {
+    func firmwareList(test: Bool = false) {
         DispatchQueue.global(qos: .utility).async { [self] in
             var out: JSONDict = [:]
             do {
                 var arr: [Any] = []
-                for r in try releases() {
+                for r in try releases(test: test) {
                     let boards = r.assets.keys.filter { $0.hasPrefix("firmware-") && $0.hasSuffix(".bin") }
                         .map { String($0.dropFirst("firmware-".count).dropLast(4)) }.sorted()
                     if boards.isEmpty { continue }
-                    arr.append(["tag": r.tag, "version": r.version, "date": r.date, "notes": r.notes, "boards": boards])
+                    arr.append(["tag": r.tag, "version": r.version, "date": r.date, "notes": r.notes, "boards": boards,
+                                "test": r.tag == Self.testTag])
                 }
                 out["releases"] = arr
             } catch {
@@ -156,7 +163,7 @@ final class Updates {
             }
             do {
                 progress("download", "Downloading firmware with the phone's internet…")
-                guard let rel = try releases().first(where: { $0.tag == tag }) else { throw err("release \(tag) not found") }
+                guard let rel = try releases(test: tag == Self.testTag).first(where: { $0.tag == tag }) else { throw err("release \(tag) not found") }
                 guard let url = rel.assets["firmware-\(board).bin"] else { throw err("release \(rel.version) has no firmware for \(board)") }
                 let fw = [UInt8](try httpGet(url))
                 if fw.count < 100_000 || fw[0] != 0xE9 { throw err("downloaded file is not an ESP32 firmware image") }

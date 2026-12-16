@@ -767,6 +767,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun appVersion(): String = updates.versionName()
         @JavascriptInterface fun checkAppUpdate() = runOnUiThread { updates.checkApp(true) }
         @JavascriptInterface fun firmwareReleases() = updates.firmwareList()
+        @JavascriptInterface fun firmwareReleasesTest() = updates.firmwareList(test = true)
         @JavascriptInterface fun installFirmware(tag: String, board: String) {
             if (!connected) { runOnUiThread { toast("Connect to the logger first.") }; return }
             updates.installFirmware(tag, board)

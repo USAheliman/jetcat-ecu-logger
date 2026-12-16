@@ -47,6 +47,7 @@ class Updates(
     data class Release(val tag: String, val version: String, val notes: String, val date: String,
                        val assets: Map<String, String>)
 
+    private val TEST_TAG = "firmware-test"      // the latest test build (firmware.yml)
     @Volatile var busy = false            // a firmware install owns the Bluetooth link
         private set
     private var lastAutoCheck = 0L
@@ -89,13 +90,17 @@ class Updates(
         throw Exception("too many redirects")
     }
 
-    /** Published releases, newest first (drafts and the dev pre-release left out). */
-    private fun releases(): List<Release> {
+    /** Published releases, newest first (drafts and the dev pre-release left out).
+     *  test = also the "firmware-test" pre-release (latest test build, named dev-<commit>),
+     *  for Settings > Updates > Show test builds. */
+    private fun releases(test: Boolean = false): List<Release> {
         val arr = JSONArray(String(httpGet(BuildConfig.RELEASES_API + "?per_page=20")))
         val out = ArrayList<Release>()
         for (i in 0 until arr.length()) {
             val r = arr.getJSONObject(i)
-            if (r.optBoolean("draft") || r.optBoolean("prerelease")) continue
+            val tagName = r.optString("tag_name")
+            val isTest = tagName == TEST_TAG
+            if (r.optBoolean("draft") || (r.optBoolean("prerelease") && !(test && isTest))) continue
             val assets = HashMap<String, String>()
             r.optJSONArray("assets")?.let { a ->
                 for (k in 0 until a.length()) {
@@ -104,7 +109,7 @@ class Updates(
                 }
             }
             val tag = r.getString("tag_name")
-            out.add(Release(tag, tag.removePrefix("v"), r.optString("body", ""),
+            out.add(Release(tag, if (isTest) r.optString("name", "test build") else tag.removePrefix("v"), r.optString("body", ""),
                 r.optString("published_at", "").take(10), assets))
         }
         return out
@@ -191,19 +196,19 @@ class Updates(
 
     // ── Firmware ────────────────────────────────────────────────────
     /** Release list for the Settings page: window.__fwReleases({releases:[...]}) or {error}. */
-    fun firmwareList() {
+    fun firmwareList(test: Boolean = false) {
         Thread {
             val out = JSONObject()
             try {
                 val arr = JSONArray()
-                for (r in releases()) {
+                for (r in releases(test)) {
                     val boards = JSONArray()
                     for (name in r.assets.keys)
                         if (name.startsWith("firmware-") && name.endsWith(".bin"))
                             boards.put(name.removePrefix("firmware-").removeSuffix(".bin"))
                     if (boards.length() == 0) continue
                     arr.put(JSONObject().put("tag", r.tag).put("version", r.version).put("date", r.date)
-                        .put("notes", r.notes).put("boards", boards))
+                        .put("notes", r.notes).put("boards", boards).put("test", r.tag == TEST_TAG))
                 }
                 out.put("releases", arr)
             } catch (e: Exception) {
@@ -234,7 +239,7 @@ class Updates(
         Thread {
             try {
                 progress("download", "Downloading firmware with the phone's internet…")
-                val rel = releases().firstOrNull { it.tag == tag } ?: throw Exception("release $tag not found")
+                val rel = releases(tag == TEST_TAG).firstOrNull { it.tag == tag } ?: throw Exception("release $tag not found")
                 val url = rel.assets["firmware-$board.bin"] ?: throw Exception("release ${rel.version} has no firmware for $board")
                 val fw = httpGet(url) { got, total ->
                     progress("download", "Downloading firmware ${rel.version}…", got.toLong(), total.toLong())

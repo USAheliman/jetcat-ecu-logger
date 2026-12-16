@@ -377,6 +377,7 @@ final class AppModel: NSObject, ObservableObject {
         case "ownerChanged": noteOwner(JSON.dict(Data(s(0).utf8)))
         case "checkAppUpdate": updates.checkApp(manual: true)
         case "firmwareReleases": updates.firmwareList()
+        case "firmwareReleasesTest": updates.firmwareList(test: true)
         case "installFirmware":
             if !connected { toast("Connect to the logger first."); return }
             updates.installFirmware(tag: s(0), board: s(1))

@@ -52,6 +52,7 @@ struct WebScreen: UIViewRepresentable {
         ownerChanged: function(j){ call('ownerChanged', [String(j)]); },
         checkAppUpdate: function(){ call('checkAppUpdate'); },
         firmwareReleases: function(){ call('firmwareReleases'); },
+        firmwareReleasesTest: function(){ call('firmwareReleasesTest'); },
         installFirmware: function(tag, board){ call('installFirmware', [String(tag), String(board)]); },
         backupShare: function(){ call('backupShare'); },
         backupSave: function(){ call('backupSave'); },
