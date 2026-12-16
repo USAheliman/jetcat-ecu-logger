@@ -217,7 +217,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Tapped a logger in the list: someone else's asks first. */
     private fun tapLogger(d: LoggerBle.Discovered) {
-        val mine = d.id != null && PhoneId.owned(this).contains(d.id)
+        val mine = PhoneId.mine(this, d)
         if (d.claimed && !mine) {
             AlertDialog.Builder(this)
                 .setTitle("Not your logger")
@@ -316,8 +316,7 @@ class MainActivity : AppCompatActivity() {
     inner class LoggerAdapter : BaseAdapter() {
         private var rows: List<Any> = emptyList()      // String = section header, Discovered = a logger
         fun submit(l: List<LoggerBle.Discovered>) {
-            val owned = PhoneId.owned(this@MainActivity)
-            val (mine, rest) = l.partition { it.id != null && owned.contains(it.id) }
+            val (mine, rest) = l.partition { PhoneId.mine(this@MainActivity, it) }
             rows = (if (mine.isNotEmpty()) listOf<Any>("Your loggers") + mine else emptyList()) +
                    (if (rest.isNotEmpty()) listOf<Any>(if (mine.isNotEmpty()) "Other loggers nearby" else "Loggers nearby") + rest else emptyList())
             notifyDataSetChanged()
@@ -336,7 +335,7 @@ class MainActivity : AppCompatActivity() {
                 text = r; textSize = 13f; alpha = 0.7f; setPadding(dp(8), dp(12), dp(8), dp(2))
             }
             val d = r as LoggerBle.Discovered
-            val mine = d.id != null && PhoneId.owned(this@MainActivity).contains(d.id)
+            val mine = PhoneId.mine(this@MainActivity, d)
             val note = when {
                 d.flags < 0 -> ""                                         // firmware before owners
                 mine -> if (d.ecuOn) "Yours · plugged in" else "Yours"

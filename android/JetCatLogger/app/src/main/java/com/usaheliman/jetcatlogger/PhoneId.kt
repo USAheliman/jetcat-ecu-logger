@@ -52,6 +52,20 @@ object PhoneId {
     private fun setOwned(c: Context, s: Set<String>) =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet("owned", s).apply()
 
+    /** A logger whose advert says it has no owner (button held, console unclaim): not ours. */
+    fun forget(c: Context, id: String) {
+        val s = owned(c).toMutableSet()
+        if (s.remove(id.uppercase())) setOwned(c, s)
+    }
+
+    /** Ours: we claimed it and its advert still says claimed (older firmware has no flags). */
+    fun mine(c: Context, d: LoggerBle.Discovered): Boolean {
+        val id = d.id ?: return false
+        if (!owned(c).contains(id)) return false
+        if (d.flags >= 0 && !d.claimed) { forget(c, id); return false }
+        return true
+    }
+
     /** From the logger's owner object ({"id":"A3F7","you":"owner"|"other"|"unclaimed",...}). */
     fun noteOwner(c: Context, id: String, you: String) {
         if (id.length != 4) return

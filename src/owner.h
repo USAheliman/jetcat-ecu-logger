@@ -58,7 +58,9 @@ uint32_t inviteSecondsLeft();
 String claim(const String& phoneKey, const String& phoneName);
 void openInvite();
 bool removePhone(const String& idPrefix);   // first 8 hex of the key
-void release(const char* why);              // clears every owner, reopens the claim window
+// Clears every owner and reopens the claim window. resetName (release from the app, e.g. a
+// sale) also puts the name back to JetTrace-XXXX; the button and the console keep it.
+void release(const char* why, bool resetName = false);
 
 // LEDs: all three flash fast while this is true (owner cleared by the button).
 bool flashing();

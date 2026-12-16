@@ -57,7 +57,10 @@ static String cutUtf8(const String& s, size_t max) {
 }
 
 String advertName() {
-    String n = name();
+    // A name the owner chose is shown exactly as set (a logger may move between models);
+    // the default name gets the model name of the ECU it last read.
+    if (customName.length()) return cutUtf8(customName, 29);
+    String n = defaultName();
     String model = modelName;
     model.trim();
     String lowN = n, lowM = model;
@@ -200,9 +203,10 @@ bool removePhone(const String& prefix) {
     return false;
 }
 
-void release(const char* why) {
+void release(const char* why, bool resetName) {
     count = 0;
     save();
+    if (resetName && customName.length()) { customName = ""; prefs.remove("name"); }
     inviteEver = false;
     openClaimWindow();
     Con.printf("[owner] released (%s): unclaimed, a phone can claim it for 5 min\n", why);

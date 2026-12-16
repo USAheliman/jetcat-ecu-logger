@@ -44,7 +44,11 @@ final class LoggerBle: NSObject, ObservableObject {
         var flags: Int = -1
         var claimed: Bool { flags >= 0 && flags & 1 != 0 }
         var ecuOn: Bool { flags >= 0 && flags & 4 != 0 }
-        var mine: Bool { loggerId.map { PhoneId.owned.contains($0) } ?? false }
+        /// Ours: we claimed it and its advert still says claimed (older firmware has no flags).
+        var mine: Bool {
+            guard let id = loggerId, PhoneId.owned.contains(id) else { return false }
+            return flags < 0 || claimed
+        }
     }
 
     /// Manufacturer data (firmware 1.4+): company 0xFFFF, 'J', version, flags, 2-byte id.
@@ -723,6 +727,8 @@ extension LoggerBle: CBCentralManagerDelegate, CBPeripheralDelegate {
         smoothRssi[id] = smoothRssi[id].map { $0 + Self.smoothing * (r - $0) } ?? r
         lastHeard[id] = Date()
         let owner = Self.ownerInfo(advertisementData)
+        // Owners cleared on the logger (button held, console unclaim): no longer ours.
+        if let o = owner, o.1 & 1 == 0, PhoneId.owned.contains(o.0) { PhoneId.forget(o.0) }
         if let i = found.firstIndex(where: { $0.id == id }) {
             if let o = owner, found[i].loggerId != o.0 || found[i].flags != o.1 {
                 found[i].loggerId = o.0

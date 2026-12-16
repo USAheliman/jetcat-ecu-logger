@@ -458,7 +458,7 @@ static void hRemovePhone() {
     sendJson(owner::json(phoneKey(), trusted()));
 }
 static void hRelease() {
-    owner::release(trusted() ? "released over WiFi" : "released from the app");
+    owner::release(trusted() ? "released over WiFi" : "released from the app", true);
     sendJson(owner::json(phoneKey(), trusted()));
 }
 static void hName() {

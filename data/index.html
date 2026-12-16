@@ -82,6 +82,9 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 #helpbtn{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;
   border:1.5px solid rgba(255,255,255,.75);background:rgba(255,255,255,.14);color:#fff;font:700 18px/1 inherit;cursor:pointer}
 #helpbtn:active{background:rgba(255,255,255,.3)}
+#logbtn{display:none;position:absolute;right:54px;top:50%;transform:translateY(-50%);height:34px;padding:0 12px;border-radius:17px;
+  border:1.5px solid rgba(255,255,255,.75);background:rgba(255,255,255,.14);color:#fff;font:600 13px/1 inherit;cursor:pointer}
+#logbtn:active{background:rgba(255,255,255,.3)}
 .help{line-height:1.5}
 .help h3{font-size:16px;margin:18px 0 6px;color:var(--accent)}
 .help p{margin:6px 0}
@@ -157,6 +160,7 @@ input[type=date]{display:block;min-width:0;max-width:100%;-webkit-appearance:non
 <body>
 <header>
   <h1>JetTrace RC</h1>
+  <button id="logbtn" title="Back to the list of loggers" onclick="AndroidApp.home()">Loggers</button>
   <button id="helpbtn" title="Help with this page" aria-label="Help with this page" onclick="openHelp(ctxHelpTopic())">?</button>
   <div id="status">Connecting…</div>
   <div id="progress"><div></div></div>
@@ -217,6 +221,8 @@ const post=(path,params)=>api(path+(params?"?"+new URLSearchParams(params):""),{
 // How the page is reaching the data: the logger over WiFi or Bluetooth, or (in the phone
 // app, with the logger switched off) the copies of the flights kept on the phone.
 const IN_APP=!!window.AndroidApp;
+// In the phone app: a Loggers button in the header, back to the list (to pick another logger).
+if(IN_APP&&AndroidApp.home)document.getElementById("logbtn").style.display="block";
 // Logger battery (battery build only). The % is a rough guide from a typical 1S LiPo
 // resting-voltage curve, not a measurement of charge.
 const LIPO_CURVE=[[3300,0],[3500,5],[3600,12],[3700,30],[3800,50],[3900,65],[4000,78],[4100,90],[4200,100]];
@@ -821,7 +827,7 @@ function ownerCard(s){
   const nameRow=(mine||o.you==="unclaimed")?`<label for="lname">Logger name (shown in the app's list)</label>
     <div class="row"><input id="lname" value="${esc(o.name)}" maxlength="20" placeholder="${esc(o.default_name)}">
     <button class="btn" onclick="saveLoggerName()">Save</button></div>
-    <div class="note">Advertised as <b>${esc(o.advert)}</b>. The model name is added from the ECU it was last plugged into.</div>`:"";
+    <div class="note">Shown in the list as <b>${esc(o.advert)}</b>. With no name of your own, the model name of the ECU it last read is added.</div>`:"";
   let body="";
   if(o.you==="unclaimed"){
     body=`<div class="sub"><b>${esc(o.name)}</b> has no owner yet, so any phone nearby can copy its flights and change it.
@@ -855,13 +861,13 @@ async function ownerPost(path,params,done){
 }
 function claimLogger(){ownerPost("/api/owner/claim",null,"This phone is now an owner");}
 function inviteOwner(){ownerPost("/api/owner/invite",null,"Add a phone: open for 2 minutes");}
-function saveLoggerName(){ownerPost("/api/owner/name",{name:$("#lname").value.trim()},"Saved");}
+function saveLoggerName(){ownerPost("/api/owner/name",{name:$("#lname").value.trim()},"Saved - the list shows the new name next time");}
 function removeOwner(id,nm,self){
   if(!confirm(self?"Stop being an owner of this logger? This phone can then only look at it.":`Remove ${nm} as an owner? It can then only look at this logger.`))return;
   ownerPost("/api/owner/remove",{id},self?"This phone is no longer an owner":"Removed");
 }
 function releaseLogger(){
-  if(!confirm("Release this logger? Every owner phone is removed, and the next phone to claim it (within 5 minutes of the model being switched on) becomes its owner. Its flights stay on it."))return;
+  if(!confirm("Release this logger? Every owner phone is removed and its name goes back to the original; the next phone to claim it (within 5 minutes of the model being switched on) becomes its owner. Its flights stay on it."))return;
   ownerPost("/api/owner/release",null,"Released");
 }
 
@@ -1745,7 +1751,7 @@ Tap <b>Save service</b>. These drive the hours bar on the Fleet tab.</li>
 ${H("Phone app (in the app only)",`<ul>
 <li>How many flights are kept on this phone.</li>
 <li><b>OneDrive</b> (when your version of the app has it set up) - sign in to have every new flight copied to your OneDrive automatically (an Excel workbook plus the logs). <b>Upload now</b> sends anything waiting.</li>
-<li><b>Loggers…</b> - back to the app's home screen to connect to a different logger or view the phone's copies.</li></ul>`)}
+<li><b>Loggers</b> (top of the page, or Settings &gt; Phone app &gt; Loggers…) - back to the app's home screen to connect to a different logger or view the phone's copies.</li></ul>`)}
 ${H("Backups (in the app only)",`<p>The phone keeps every flight, even after the logger has made room by removing old ones, so the phone is where all your data is. The app backs it up by itself:</p><ul>
 <li>After new flights arrive it makes a backup: one .zip file with every flight, log, model name, service detail and photo.</li>
 <li>It keeps <b>three</b>: the <b>newest</b>, one about a <b>week</b> old and one about a <b>month</b> old, so a problem can't spoil all of them.</li>

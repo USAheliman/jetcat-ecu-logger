@@ -43,6 +43,12 @@ enum PhoneId {
     static var owned: Set<String> { Set(d.stringArray(forKey: "ownedLoggers") ?? []) }
     private static func setOwned(_ s: Set<String>) { d.set(Array(s).sorted(), forKey: "ownedLoggers") }
 
+    /// A logger whose advert says it has no owner any more.
+    static func forget(_ id: String) {
+        var s = owned
+        if s.remove(id.uppercased()) != nil { setOwned(s) }
+    }
+
     /// From the logger's owner object ({"id":"A3F7","you":"owner"|"other"|"unclaimed",...}).
     static func noteOwner(id: String, you: String) {
         guard id.count == 4 else { return }
