@@ -1945,12 +1945,14 @@ async function pollStatus(){
       $("#status").textContent=status.dump_bytes?`Downloading log… ${Math.round(status.dump_bytes/1024)} KB`:"Reading ECU summary…";
     }else{
       p.style.display="none";
-      $("#status").textContent=status.via==="phone"?`${status.flights} flight${status.flights===1?"":"s"} on this phone · logger not connected`:
-        // Which logger this is (its name), rather than how it is reached; WiFi is still said, as
-        // that is a browser on the home network. Older firmware has no name: as before.
+      // Line 1: which logger and how many flights; line 2: battery and any warnings, so the
+      // battery reading is never split across the two lines.
+      const l1=status.via==="phone"?`${status.flights} flight${status.flights===1?"":"s"} on this phone · logger not connected`:
         (status.owner?`${status.owner.name} · `:"")+`${status.flights} flight${status.flights===1?"":"s"}`+
-        (!status.owner||status.via!=="ble"?` · ${viaText(status.via)}`:"")+(battText(status)?" · "+battText(status):"")+
-        (status.state==="Fault"?" · last download failed":"")+(viewOnly(status)?" · someone else's logger: look only":"");
+        (!status.owner||status.via!=="ble"?` · ${viaText(status.via)}`:"");
+      const l2=status.via==="phone"?"":[battText(status),status.state==="Fault"?"last download failed":"",
+        viewOnly(status)?"someone else's logger: look only":""].filter(Boolean).join(" · ");
+      $("#status").innerHTML=esc(l1)+(l2?"<br>"+esc(l2):"");
     }
     if(wasDownloading&&!status.downloading) await loadFlights();
     wasDownloading=status.downloading;
