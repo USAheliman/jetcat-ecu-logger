@@ -222,7 +222,8 @@ const post=(path,params)=>api(path+(params?"?"+new URLSearchParams(params):""),{
 // app, with the logger switched off) the copies of the flights kept on the phone.
 const IN_APP=!!window.AndroidApp;
 // In the phone app: a Loggers button in the header, back to the list (to pick another logger).
-if(IN_APP&&AndroidApp.home)document.getElementById("logbtn").style.display="block";
+if(IN_APP&&AndroidApp.home){document.getElementById("logbtn").style.display="block";
+  document.querySelector("header").style.paddingRight="150px";}   // keep the title and status clear of both buttons
 // Logger battery (battery build only). The % is a rough guide from a typical 1S LiPo
 // resting-voltage curve, not a measurement of charge.
 const LIPO_CURVE=[[3300,0],[3500,5],[3600,12],[3700,30],[3800,50],[3900,65],[4000,78],[4100,90],[4200,100]];
@@ -820,6 +821,17 @@ function settingsView(){
 // flights, delete them or change settings; other phones can look. A new logger can be claimed
 // for 5 minutes after the model is switched on; an owner adds further phones (up to 4).
 function mmss(n){n=Math.max(0,n|0);return Math.floor(n/60)+":"+String(n%60).padStart(2,"0");}
+// A countdown that ticks every second between status updates.
+function cd(s){return `<span class="cd" data-end="${Date.now()+s*1000}">${mmss(s)}</span>`;}
+setInterval(()=>document.querySelectorAll(".cd").forEach(e=>{e.textContent=mmss((+e.dataset.end-Date.now())/1000);}),1000);
+// Owner card kept up to date with each status poll (the rest of Settings only redraws when
+// nothing is being edited), unless its own name box is being typed in.
+function refreshOwnerCard(){
+  const el=$("#ownercard"), i=$("#lname");
+  if(!el||(i&&(i===document.activeElement||i.value!==i.defaultValue)))return;
+  const h=ownerCard(status);
+  if(h)el.outerHTML=h;
+}
 function ownerCard(s){
   const o=s&&s.owner;
   if(!o||s.via==="phone")return "";
@@ -833,12 +845,12 @@ function ownerCard(s){
     body=`<div class="sub"><b>${esc(o.name)}</b> has no owner yet, so any phone nearby can copy its flights and change it.
       Make this phone its owner, and other phones can only look.</div>
       ${ble&&IN_APP?(o.claim_open?`<div class="btns"><button class="btn primary" onclick="claimLogger()">Make this phone the owner</button></div>
-        <div class="note">Open for another ${mmss(o.claim_s)}.</div>`
+        <div class="note">Open for another ${cd(o.claim_s)}.</div>`
         :`<div class="note">To claim it, switch the model off and on again (or press the logger's button), then come back here within 5 minutes.</div>`)
         :`<div class="note">Claim it from the JetTrace RC app over Bluetooth.</div>`}`;
   }else if(o.you==="other"){
     body=`<div class="sub"><b>${esc(o.name)}</b> belongs to someone else. You can look at its flights; copying them, deleting and changing settings are only for its owner.</div>
-      ${o.invite_open&&ble&&IN_APP?`<div class="note">Its owner has opened "Add a phone" (${mmss(o.invite_s)} left).</div>
+      ${o.invite_open&&ble&&IN_APP?`<div class="note">Its owner has opened "Add a phone" (${cd(o.invite_s)} left).</div>
         <div class="btns"><button class="btn primary" onclick="claimLogger()">Add this phone as an owner</button></div>`
         :`<div class="note">If it's yours, or the owner wants to share it: on an owner phone, tap <b>Add a phone</b> in Settings, then tap the button that appears here.</div>`}`;
   }else{
@@ -847,12 +859,12 @@ function ownerCard(s){
       <button class="btn danger" onclick="removeOwner('${esc(p.id)}','${esc(p.name)}',${p.you?"true":"false"})">${p.you?"Leave":"Remove"}</button></div>`).join("");
     body=`<div class="sub">${ble?"This phone is an owner of":"Owners of"} <b>${esc(o.name)}</b> (${o.count} of ${o.max} phones). Other phones can only look.</div>
       ${list}
-      ${o.invite_open?`<div class="note"><b>Add a phone is open</b> for ${mmss(o.invite_s)}: on the other phone, connect to ${esc(o.name)} in the app and tap <b>Add this phone as an owner</b>.</div>`
+      ${o.invite_open?`<div class="note"><b>Add a phone is open</b> for ${cd(o.invite_s)}. Now tap <b>Loggers</b> at the top, so this phone lets go of ${esc(o.name)} (it talks to one phone at a time); then on the other phone, connect to it and tap <b>Add this phone as an owner</b> in Settings &gt; Owner.</div>`
         :o.count<o.max?`<div class="btns"><button class="btn" onclick="inviteOwner()">Add a phone…</button></div>`:`<div class="note">4 phones is the most; remove one to add another.</div>`}
       <div class="btns"><button class="btn danger" onclick="releaseLogger()">Release this logger…</button></div>
       <div class="note">Release before selling or giving the logger away. If every owner phone is lost: hold the logger's button for 10 seconds (all the lights flash), or type <b>unclaim</b> in the USB console.</div>`;
   }
-  return `<div class="card s-teal"><h2>Owner</h2>${body}${nameRow}</div>`;
+  return `<div class="card s-teal" id="ownercard"><h2>Owner</h2>${body}${nameRow}</div>`;
 }
 async function ownerPost(path,params,done){
   try{const o=await post(path,params);if(status)status.owner=o;if(done)toast(done);render();
@@ -1941,6 +1953,7 @@ async function pollStatus(){
     wasDownloading=status.downloading;
     // Refresh the settings page, but never while something is being typed into it.
     if(tab==="settings"&&![...document.querySelectorAll("#view input")].some(i=>i===document.activeElement||i.value!==i.defaultValue))render();
+    else if(tab==="settings")refreshOwnerCard();
   }catch(e){$("#status").textContent="Not connected to the logger";}
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(tab!=="flights")detailKey=null;if(tab==="fleet")fleetSerial=null;if(tab==="help"){helpTopic="overview";helpFrom=null;}render();window.scrollTo(0,0);
