@@ -218,7 +218,7 @@ static void startCapture() {
     uart_param_config(TAP_UART, &uc);
     // RX only: TX is left unassigned, so this pin can never drive the VBar line.
     uart_set_pin(TAP_UART, UART_PIN_NO_CHANGE, PIN_TAP, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    gpio_set_pull_mode((gpio_num_t)PIN_TAP, GPIO_PULLDOWN_ONLY);
+    gpio_set_pull_mode((gpio_num_t)PIN_TAP, GPIO_FLOATING);   // no pull: must not load the VBar line
     uart_set_line_inverse(TAP_UART, cfg.inverted ? UART_SIGNAL_RXD_INV : 0);
     uart_set_rx_timeout(TAP_UART, cfg.gapChars);
     uart_set_rx_full_threshold(TAP_UART, FULL_THR);
@@ -241,7 +241,7 @@ static bool rmtStart() {
     c.rx_config.idle_threshold = 30000;         // 3 ms quiet ends a burst
     if (rmt_config(&c) != ESP_OK) return false;
     if (rmt_driver_install(TAP_RMT, 32768, 0) != ESP_OK) return false;
-    gpio_set_pull_mode((gpio_num_t)PIN_TAP, GPIO_PULLDOWN_ONLY);
+    gpio_set_pull_mode((gpio_num_t)PIN_TAP, GPIO_FLOATING);   // no pull: must not load the VBar line
     rmt_rx_start(TAP_RMT, true);
     return true;
 }
@@ -251,7 +251,7 @@ static void rmtStop() {
     rmt_driver_uninstall(TAP_RMT);
     if (capRunning) {   // give the pin back to the UART
         uart_set_pin(TAP_UART, UART_PIN_NO_CHANGE, PIN_TAP, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-        gpio_set_pull_mode((gpio_num_t)PIN_TAP, GPIO_PULLDOWN_ONLY);
+        gpio_set_pull_mode((gpio_num_t)PIN_TAP, GPIO_FLOATING);   // no pull: must not load the VBar line
     }
 }
 
