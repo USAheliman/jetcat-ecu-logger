@@ -14,6 +14,11 @@
 //   M  marker (BOOT button or "m" command)      E  ECU RAC reply
 //   X  UART error counts                        R  raw edges (level:microseconds)
 //   S  scan result
+//
+// REPLAY TEST ("replay on"): the board pretends to be the JetCat telemetry adapter. After each
+// VBar request (A, 14 bytes "55 DC ...") it answers with the next recorded pair of adapter
+// replies (B, C) from replay_data.h. Only with the real adapter UNPLUGGED. The pin then drives
+// low only (open drain) through the series resistor; it never drives high. Off at every boot.
 
 #include <Arduino.h>
 #include <LittleFS.h>
@@ -24,6 +29,10 @@
 #include "driver/gpio.h"
 #include "freertos/ringbuf.h"
 #include "esp_timer.h"
+#include "esp_rom_gpio.h"
+#include "rom/ets_sys.h"
+#include "soc/uart_periph.h"
+#include "replay_data.h"
 
 // ------------------------------------------------------------------ pins and settings
 static const int PIN_TAP = 15;           // VBar lead signal, through 4.7k or a divider
@@ -94,6 +103,25 @@ static QueueHandle_t uartQ = nullptr;
 static volatile uint32_t nFrames = 0, nBytes = 0, nFerr = 0, nPerr = 0, nBrk = 0, nOvf = 0;
 static volatile int64_t lastFrameUs = 0;
 
+// replay test state
+static volatile bool replayOn = false;
+static volatile uint32_t replayIdx = 0, replaySent = 0, replayA = 0;
+static int64_t replayLastA = 0;
+
+static void replayPins(bool on) {
+    if (on) {
+        // one pin for both directions: open-drain output (pulls low only) + input
+        gpio_set_direction((gpio_num_t)PIN_TAP, GPIO_MODE_INPUT_OUTPUT_OD);
+        gpio_set_pull_mode((gpio_num_t)PIN_TAP, GPIO_PULLUP_ONLY);
+        esp_rom_gpio_connect_out_signal(PIN_TAP, UART_PERIPH_SIGNAL(TAP_UART, SOC_UART_TX_PIN_IDX), false, false);
+        esp_rom_gpio_connect_in_signal(PIN_TAP, UART_PERIPH_SIGNAL(TAP_UART, SOC_UART_RX_PIN_IDX), false);
+    } else {
+        gpio_set_direction((gpio_num_t)PIN_TAP, GPIO_MODE_INPUT);   // output off: listen only
+        gpio_set_pull_mode((gpio_num_t)PIN_TAP, GPIO_FLOATING);
+        esp_rom_gpio_connect_in_signal(PIN_TAP, UART_PERIPH_SIGNAL(TAP_UART, SOC_UART_RX_PIN_IDX), false);
+    }
+}
+
 static const char* fmtName(const CapCfg& c) {
     static char s[8];
     char p = c.parity == UART_PARITY_EVEN ? 'E' : c.parity == UART_PARITY_ODD ? 'O' : 'N';
@@ -111,6 +139,36 @@ static uint8_t frame[4096];
 static size_t frameLen = 0;
 static int64_t frameLastRx = 0;
 static int64_t prevFrameEnd = 0;
+
+static void out(const char* fmt, ...);
+
+// Answer one VBar request with the next recorded adapter reply pair (capture task only).
+static void replyToA(int64_t seenUs) {
+    float ct = charTimeUs(cfg);
+    int64_t aEnd = seenUs - (int64_t)(cfg.gapChars * ct);   // RX timeout fires gapChars after the end
+    replayA++;
+    if (replayLastA == 0 || aEnd - replayLastA > 1000000) {
+        replayIdx = 0;
+        out("I replay: VBar requests (re)started, playing recorded replies from the beginning");
+    }
+    replayLastA = aEnd;
+    if (replayIdx >= REPLAY_N) {
+        if (replayIdx == REPLAY_N) { out("I replay: recording used up (%u cycles), now silent", (unsigned)REPLAY_N); replayIdx++; }
+        return;
+    }
+    const uint8_t* b = REPLAY[replayIdx][0];
+    const uint8_t* c = REPLAY[replayIdx][1];
+    int64_t target = aEnd + 2300;                           // the adapter answers ~2.3 ms after A
+    while (esp_timer_get_time() < target) { }
+    uart_write_bytes(TAP_UART, (const char*)b, 21);
+    uart_wait_tx_done(TAP_UART, pdMS_TO_TICKS(20));
+    ets_delay_us(300);                                      // then ~0.3 ms gap before C
+    uart_write_bytes(TAP_UART, (const char*)c, 21);
+    uart_wait_tx_done(TAP_UART, pdMS_TO_TICKS(20));
+    replayIdx++;
+    replaySent++;
+    if (replayIdx % 50 == 0) out("I replay: %u cycles answered", (unsigned)replayIdx);
+}
 
 static void flushFrame(int64_t endUs) {
     if (!frameLen) return;
@@ -133,7 +191,9 @@ static void flushFrame(int64_t endUs) {
     nFrames++;
     nBytes += frameLen;
     lastFrameUs = endUs;
+    bool isA = frameLen == 14 && frame[0] == 0x55 && frame[1] == 0xDC;
     frameLen = 0;
+    if (replayOn && isA) replyToA(endUs);
 }
 
 static void captureTask(void*) {
@@ -196,6 +256,7 @@ static void captureTask(void*) {
 
 static void stopCapture() {
     if (!capRunning) return;
+    if (replayOn) { replayOn = false; replayPins(false); out("I replay off"); }
     capStopReq = true;
     for (int i = 0; i < 100 && !capTaskIdle; ++i) delay(5);
     capRunning = false;
@@ -336,6 +397,7 @@ static bool scan(uint32_t ms) {
 
 // Raw edge dump for ms (capture keeps running).
 static void edges(uint32_t ms) {
+    if (replayOn) { out("I not during replay; type replay off first"); return; }
     if (!rmtStart()) { out("R RMT start failed"); return; }
     RingbufHandle_t rb;
     rmt_get_ringbuf_handle(TAP_RMT, &rb);
@@ -456,6 +518,7 @@ static void help() {
     out("I   edges [ms]          raw edge timings for ms (default 1000), capture keeps running");
     out("I   m <text>            add a marker (the BOOT button adds a numbered one)");
     out("I   ecu on|off          read-only RAC polling of the ECU on GPIO18/17");
+    out("I   replay on|off       TEST: answer the VBar with recorded adapter replies (adapter UNPLUGGED)");
     out("I   new                 start a new capture file");
     out("I   files | dump <n> | del all");
 }
@@ -485,6 +548,8 @@ static void command(String c) {
             cfg.inverted ? "inv" : "norm", cfg.gapChars, (unsigned)nFrames, (unsigned)nBytes, t,
             (unsigned)nFerr, (unsigned)nPerr, (unsigned)nBrk, (unsigned)nOvf, (unsigned)outDrops,
             ecuOn ? "on" : "off", capName.c_str());
+        if (replayOn) out("I replay on: %u requests seen, %u answered, next cycle %u of %u",
+                          (unsigned)replayA, (unsigned)replaySent, (unsigned)replayIdx, (unsigned)REPLAY_N);
     } else if (a == "scan") {
         uint32_t ms = rest.length() ? rest.toInt() : 3000;
         stopCapture();
@@ -508,6 +573,22 @@ static void command(String c) {
     else if (a == "edges") edges(rest.length() ? rest.toInt() : 1000);
     else if (a == "m") marker(rest.c_str());
     else if (a == "ecu") ecuSet(rest.equalsIgnoreCase("on"));
+    else if (a == "replay") {
+        if (rest.equalsIgnoreCase("on")) {
+            if (!(capRunning && cfg.baud == 38400 && cfg.parity == UART_PARITY_DISABLE && !cfg.inverted)) {
+                cfg.baud = 38400; cfg.parity = UART_PARITY_DISABLE; cfg.stop = UART_STOP_BITS_1; cfg.inverted = false;
+                startCapture();
+            }
+            replayIdx = 0; replaySent = 0; replayA = 0; replayLastA = 0;
+            replayPins(true);
+            replayOn = true;
+            out("I REPLAY ON: answering VBar requests with %u recorded cycles. The JetCat adapter must be UNPLUGGED.", (unsigned)REPLAY_N);
+        } else if (replayOn) {
+            replayOn = false;
+            replayPins(false);
+            out("I replay off: %u requests seen, %u answered. Listening only again.", (unsigned)replayA, (unsigned)replaySent);
+        }
+    }
     else if (a == "new") openNewFile();
     else if (a == "files") listFiles();
     else if (a == "dump") dumpFile(rest.toInt());

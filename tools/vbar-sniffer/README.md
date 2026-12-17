@@ -17,7 +17,7 @@ at rest (model powered, turbine off):
 
 | Resting voltage | Fit |
 | --- | --- |
-| 3.3 V or less | signal → 4.7k → GPIO15 |
+| 3.3 V or less | signal → 4.7k → GPIO15 (listening). For the replay test use **1k** instead (2.2k at most) |
 | about 5 V | signal → 22k → GPIO15, and 33k from GPIO15 to GND (gives ~3.0 V) |
 | anything else | ask Claude for values |
 
@@ -76,3 +76,19 @@ After the run, download the ECU log with the logger as usual, for ground truth.
 `R` raw edges as `level:microseconds`.
 
 Times are seconds since the DevKitC booted.
+
+## Replay test (pretend to be the JetCat adapter)
+
+Measured on the BO105 (17 Dec 2026): 3.3 V logic, 38400 baud 8N1. Every 100 ms the VBar sends a
+14-byte request (`55 DC ...`) and the adapter answers with two 21-byte replies (`55 FC ... FF`).
+After an adapter restart, its replies are the same every time for at least the first ~4.5 s.
+
+`replay on` makes the board answer each VBar request with the next recorded pair of adapter
+replies (`src/replay_data.h`: 685 cycles, about 68 s, recorded 17 Dec 15:34 with the turbine cold).
+It starts again from the beginning whenever the VBar requests restart after a pause of over 1 s.
+`replay off` (or `stop`, or a reset) goes back to listening only. Off at every boot.
+
+- **Unplug the real JetCat adapter first.** Never have both answering.
+- Swap the tap resistor to **1k**. The pin only ever pulls the line low (open drain, internal
+  pull-up on while replaying), so at most ~3.3 mA can flow.
+- Watch VBar Control's telemetry screen: compare adapter unplugged (replay off), then replay on.
