@@ -107,6 +107,11 @@ static volatile int64_t lastFrameUs = 0;
 static volatile bool replayOn = false;
 static volatile uint32_t replayIdx = 0, replaySent = 0, replayA = 0;
 static int64_t replayLastA = 0;
+static volatile uint32_t replayLoops = 0;
+// "flip" test: XOR a mask into one byte of the replayed replies (B, C or both)
+static volatile int flipByte = -1;        // -1 = off; 2..19 are the payload bytes
+static volatile uint8_t flipMask = 0;
+static volatile uint8_t flipWhich = 3;    // 1 = B, 2 = C, 3 = both
 
 static void replayPins(bool on) {
     if (on) {
@@ -152,12 +157,19 @@ static void replyToA(int64_t seenUs) {
         out("I replay: VBar requests (re)started, playing recorded replies from the beginning");
     }
     replayLastA = aEnd;
-    if (replayIdx >= REPLAY_N) {
-        if (replayIdx == REPLAY_N) { out("I replay: recording used up (%u cycles), now silent", (unsigned)REPLAY_N); replayIdx++; }
-        return;
+    if (replayIdx >= REPLAY_N) {                            // loop: start the recording again
+        replayIdx = 0;
+        replayLoops++;
+        out("I replay: end of recording, starting again (loop %u)", (unsigned)replayLoops);
     }
-    const uint8_t* b = REPLAY[replayIdx][0];
-    const uint8_t* c = REPLAY[replayIdx][1];
+    static uint8_t b[21], c[21];
+    memcpy(b, REPLAY[replayIdx][0], 21);
+    memcpy(c, REPLAY[replayIdx][1], 21);
+    int fb = flipByte;
+    if (fb >= 0 && fb < 21) {
+        if (flipWhich & 1) b[fb] ^= flipMask;
+        if (flipWhich & 2) c[fb] ^= flipMask;
+    }
     int64_t target = aEnd + 2300;                           // the adapter answers ~2.3 ms after A
     while (esp_timer_get_time() < target) { }
     uart_write_bytes(TAP_UART, (const char*)b, 21);
@@ -519,6 +531,7 @@ static void help() {
     out("I   m <text>            add a marker (the BOOT button adds a numbered one)");
     out("I   ecu on|off          read-only RAC polling of the ECU on GPIO18/17");
     out("I   replay on|off       TEST: answer the VBar with recorded adapter replies (adapter UNPLUGGED)");
+    out("I   flip <byte> <hex> [b|c|both]   TEST: XOR hex into reply byte 2-19 while replaying; flip off");
     out("I   new                 start a new capture file");
     out("I   files | dump <n> | del all");
 }
@@ -573,13 +586,34 @@ static void command(String c) {
     else if (a == "edges") edges(rest.length() ? rest.toInt() : 1000);
     else if (a == "m") marker(rest.c_str());
     else if (a == "ecu") ecuSet(rest.equalsIgnoreCase("on"));
+    else if (a == "flip") {
+        String r = rest; r.toLowerCase(); r.trim();
+        if (r == "off" || r == "") { flipByte = -1; out("I flip off: replies sent exactly as recorded"); }
+        else {
+            int sp1 = r.indexOf(' ');
+            int bi = r.substring(0, sp1 < 0 ? r.length() : sp1).toInt();
+            String r2 = sp1 < 0 ? "" : r.substring(sp1 + 1); r2.trim();
+            int sp2 = r2.indexOf(' ');
+            String mh = sp2 < 0 ? r2 : r2.substring(0, sp2);
+            String wh = sp2 < 0 ? "both" : r2.substring(sp2 + 1); wh.trim();
+            long m = strtol(mh.c_str(), nullptr, 16);
+            if (bi < 2 || bi > 19 || m <= 0 || m > 255) out("I usage: flip <byte 2-19> <hex 01-FF> [b|c|both], or flip off");
+            else {
+                flipWhich = wh == "b" ? 1 : wh == "c" ? 2 : 3;
+                flipMask = (uint8_t)m;
+                flipByte = bi;
+                out("I flip: byte %d XOR %02X in %s from the next reply%s", bi, (unsigned)m,
+                    flipWhich == 1 ? "B" : flipWhich == 2 ? "C" : "B and C", replayOn ? "" : " (replay is off)");
+            }
+        }
+    }
     else if (a == "replay") {
         if (rest.equalsIgnoreCase("on")) {
             if (!(capRunning && cfg.baud == 38400 && cfg.parity == UART_PARITY_DISABLE && !cfg.inverted)) {
                 cfg.baud = 38400; cfg.parity = UART_PARITY_DISABLE; cfg.stop = UART_STOP_BITS_1; cfg.inverted = false;
                 startCapture();
             }
-            replayIdx = 0; replaySent = 0; replayA = 0; replayLastA = 0;
+            replayIdx = 0; replaySent = 0; replayA = 0; replayLastA = 0; replayLoops = 0;
             replayPins(true);
             replayOn = true;
             out("I REPLAY ON: answering VBar requests with %u recorded cycles. The JetCat adapter must be UNPLUGGED.", (unsigned)REPLAY_N);
