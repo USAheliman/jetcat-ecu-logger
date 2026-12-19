@@ -142,6 +142,13 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .tile .bar{height:6px;margin:5px 0 0;border-radius:3px;overflow:hidden;background:color-mix(in srgb,var(--ink2) 22%,transparent)}
 .tile .bar div{height:100%;background:var(--svc,var(--good))}
 .tile .pill{font-size:11px;padding:1px 7px;margin:5px 4px 0 0}
+/* Flag strip across a Fleet tile / model card: red = check before the next flight, amber = note. */
+.fstrip{margin:8px 0 0;padding:7px 9px;border-radius:9px;font-size:12.5px;line-height:1.3;cursor:pointer;color:#fff}
+.fstrip.chk{background:var(--bad)} .fstrip.note{background:var(--warn)}
+.fstrip span{opacity:.85;white-space:nowrap} .fstrip.big{font-size:15px;padding:10px 12px}
+.tcard{margin:6px 0 14px;padding:9px 11px;border-radius:10px;border-left:4px solid var(--hc,var(--accent));background:var(--bg);font-size:14px}
+.tcard.chk{border-left-color:var(--bad)} .tcard.note{border-left-color:var(--warn)}
+.fbox{margin:10px 0 4px}.fbox .fl{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
 .hedit{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
 .hedit:first-of-type{border-top:0}
 .thumb{width:100%;max-width:320px;aspect-ratio:16/9;border-radius:10px;background:center/cover no-repeat var(--bg);
@@ -280,7 +287,8 @@ function bySerial(){
 }
 function missedFlights(list){let n=0;for(let i=1;i<list.length;i++){const d=list[i].runs_ok-list[i-1].runs_ok;if(d>1)n+=d-1;}return n;}
 
-// Trend flags: value outside mean ± 2σ of the previous TREND_WINDOW flights.
+// Trend flags: value outside mean ± 2σ of the previous TREND_WINDOW flights = a "note";
+// outside ± 3σ = "check" (look before the next flight).
 function trendSeries(list,key){
   const inFlight=(METRICS.find(m=>m[0]===key)||[])[4];
   const pts=list.filter(f=>!inFlight||flew(f)).map(f=>({f,v:(f.last_run||{})[key]})).filter(p=>p.v!=null&&p.v>=0);
@@ -291,15 +299,48 @@ function trendSeries(list,key){
       const sd=Math.sqrt(prev.reduce((a,b)=>a+(b-m)*(b-m),0)/(prev.length-1));
       pts[i].m=m;pts[i].lo=m-2*sd;pts[i].hi=m+2*sd;
       pts[i].flag=pts[i].v<pts[i].lo||pts[i].v>pts[i].hi;
+      if(pts[i].flag)pts[i].level=(pts[i].v<m-3*sd||pts[i].v>m+3*sd)?"check":"note";
     }
   }
   return pts;
 }
+// A flight's trend flags: [{key,label,unit,dp,v,lo,hi,level}], checks first.
 function flagsFor(f,list){
   const out=[];
-  for(const [k,label] of METRICS){const p=trendSeries(list,k).find(p=>p.f===f);if(p&&p.flag)out.push(label);}
+  for(const [k,label,unit,dp] of METRICS){const p=trendSeries(list,k).find(p=>p.f===f);
+    if(p&&p.flag)out.push({key:k,label,unit,dp,v:p.v,lo:p.lo,hi:p.hi,level:p.level});}
+  out.sort((a,b)=>(a.level==="check"?0:1)-(b.level==="check"?0:1));
   return out;
 }
+// Plain words for a flag: "Start time 60 s (usual 38–58 s)".
+const SHORT={mean_flight_pump_v:"Pump voltage",start_s:"Start time",peak_start_egt_c:"Start EGT",mean_flight_egt_c:"Mean EGT",
+  max_egt_c:"Max EGT",mean_flight_rpm:"Mean RPM",min_flight_rpm:"Lowest RPM",min_start_batt_v:"Start battery"};
+function fmtV(v,dp,unit){const n=dp?v.toFixed(dp):Math.round(v).toLocaleString();return unit==="°C"?n+" °C":n+" "+unit;}
+function flagText(x,short){const lo=Math.max(0,x.lo),dp=x.dp;
+  return `${short?SHORT[x.key]||x.label:x.label} ${fmtV(x.v,dp,x.unit)} (usual ${dp?lo.toFixed(dp):Math.round(lo).toLocaleString()}–${fmtV(x.hi,dp,x.unit)})`;}
+// "Seen it": flags the pilot has looked at stop showing on the Fleet page (they stay on the
+// trend charts and in the flight list). Kept on this phone / in this browser.
+let seen={};try{seen=JSON.parse(localStorage.getItem("jcl.seen")||"{}");}catch(e){}
+const isSeen=(fk,mk)=>(seen[fk]||[]).includes(mk);
+function markSeen(fk,mk){(seen[fk]=seen[fk]||[]).includes(mk)||seen[fk].push(mk);try{localStorage.setItem("jcl.seen",JSON.stringify(seen));}catch(e){}render();}
+// Open a model's trends at one chart with one flight picked (its card under the chart).
+let trendPick=null;   // {key: metric, fk: flight key}
+function showTrend(serial,metric,fk){
+  trendSerial=serial;if(flt.heli!=="all"&&flt.heli!==serial){flt.heli=serial;saveFilter();}
+  trendPick={key:metric,fk};tab="trends";detailKey=null;fleetSerial=null;render();
+  setTimeout(()=>{const el=$("#t-"+metric);if(!el)return;   // the chart just below the page header
+    const hdr=document.querySelector("header"), y=el.parentElement.getBoundingClientRect().top+window.scrollY-(hdr?hdr.offsetHeight:0)-8;
+    window.scrollTo(0,Math.max(0,y));},0);
+}
+// The coloured strip on a Fleet tile / model page: the latest flight's unseen flags.
+function flagStrip(s,last,flags,big){
+  const open=flags.filter(x=>!isSeen(last.key,x.key));
+  if(!open.length)return "";
+  const x=open[0], chk=x.level==="check";
+  return `<div class="fstrip ${chk?"chk":"note"}${big?" big":""}" onclick="event.stopPropagation();showTrend('${esc(s)}','${x.key}','${esc(last.key)}')">
+    <b>${chk?"⚠ Check":"Note"}:</b> ${esc(flagText(x,true))}${open.length>1?` <span>+${open.length-1} more</span>`:""}</div>`;
+}
+function flagPills(flags){return flags.map(x=>`<span class="pill ${x.level==="check"?"bad":"warn"}">${esc(flagText(x,true))}</span>`).join("");}
 
 // ---------------------------------------------------------------- flight filters
 // Flights tab filters. Heli and date also apply to the Trends tab; the CSV export on the
@@ -525,7 +566,7 @@ function fleetView(){
     return `<div class="tile" style="--hc:${heliColour(s)};${sv?`--svc:${sv.colour}`:""}" onclick="openModel('${esc(s)}')">
       ${photoHtml(s,false)}<div class="tb">${hrs}
       ${sv&&sv.frac>=1?`<span class="pill bad">Service due</span>`:""}
-      ${flags.map(x=>`<span class="pill bad">${esc(x)}</span>`).join("")}</div></div>`;}).join("")}</div>`;
+      ${flagStrip(s,last,flags,false)}</div></div>`;}).join("")}</div>`;
 }
 function openModel(s){fleetSerial=s;tab="fleet";render();window.scrollTo(0,0);try{history.pushState({model:s},"");}catch(e){}}
 function closeModel(){fleetSerial=null;render();}
@@ -549,8 +590,8 @@ function modelView(s,list){
           ${sv.iv?`<div class="bar"><div style="width:${Math.min(100,sv.frac*100)}%"></div></div>`:""}
           <div class="sub">${sv.frac>=1?"<b>Service due</b> · ":sv.frac>=0.8?"Service due soon · ":""}Serviced at ${sv.at.toFixed(1)} h${sv.date?" on "+esc(new Date(sv.date+"T00:00:00").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})):""}</div></div>`
         :`<div class="svc" style="--svc:var(--ink2)" onclick="tab='settings';render()"><div class="top"><span class="k">Since last service</span><span class="linkbtn">Set service hours ›</span></div></div>`}
-      <div>${flags.map(x=>`<span class="pill bad">${esc(x)}</span>`).join("")}
-        ${missed?`<span class="pill warn">${missed} flight${missed>1?"s":""} not captured</span>`:""}
+      ${flagStrip(s,last,flags,true)}
+      <div>${missed?`<span class="pill warn">${missed} flight${missed>1?"s":""} not captured</span>`:""}
         ${helis[s]?"":`<span class="pill">Tap Settings to name this model</span>`}
         <span class="pill">${list.length} stored</span></div>
       <div class="btns"><button class="btn primary" onclick="openFlight('${esc(last.key)}')">Last flight ›</button>
@@ -605,7 +646,7 @@ function flightItem(f,g){
         <div class="sub">${esc(whenText(f))}</div>
         <div>${isAbnormal(f)?`<span class="pill bad">${esc(OFFS[f.off_condition]||"Off "+f.off_condition)}</span>`:""}
           ${hadFailsafe(f)?`<span class="pill warn">failsafe ×${f.failsafe_count}</span>`:""}
-          ${flags.length?`<span class="pill bad">${flags.length} trend flag${flags.length>1?"s":""}</span>`:""}
+          ${flagPills(flags)}
           ${f.log_status!=="full"?`<span class="pill warn">no log</span>`:""}</div></div>
       <div style="text-align:right"><div><b>${mmss(runSecs(f))}</b></div><div class="sub">${f.last_run.max_egt_c} °C max</div></div>
     </div>`;
@@ -652,7 +693,9 @@ async function showFlight(key){
   <div class="card heli" style="--hc:${heliColour(f.serial)}">
     <div class="row"><h2>${esc(heliName(f.serial))} · run ${f.runs_ok}</h2><span class="sub">ECU ${esc(f.serial)}</span></div>
     <div class="sub">${esc(whenText(f))}${f.time_source==="back_calculated"?"":" · times not available for this download"}</div>
-    <div>${flags.map(x=>`<span class="pill bad">${esc(x)}</span>`).join("")}</div>
+    ${flags.length?`<div class="fbox"><b>Trend flags</b> <span class="sub">outside this model's usual range</span>
+      ${flags.map(x=>`<div class="fl"><div><span class="pill ${x.level==="check"?"bad":"warn"}" style="margin:0 6px 0 0">${x.level==="check"?"Check":"Note"}</span>${esc(flagText(x,false))}</div>
+        <button class="btn" style="flex:none" onclick="showTrend('${esc(f.serial)}','${x.key}','${esc(f.key)}')">Trend ›</button></div>`).join("")}</div>`:""}
     <div class="grid">
       <div class="kv"><div class="k">Run time</div><div class="v">${mmss(runSecs(f))}</div></div>
       <div class="kv"><div class="k">Start, ignition to run</div><div class="v">${lr.start_s>=0?lr.start_s+" s":"–"}</div></div>
@@ -739,12 +782,25 @@ function trendsView(){
     <div class="btns"><button class="btn" onclick="openFlight('${esc(list[0].key)}')">Open flight details</button></div></div>
     <div class="card" id="tf-charts"><div class="sub">Loading log…</div></div>`;
   return `<div class="card heli" style="--hc:${heliColour(trendSerial)}">${pickSel}
-    <div class="note">${list.length} flight${list.length>1?"s":""} shown. The shaded band is the mean ± 2σ of the previous ${TREND_WINDOW} flights; circled points fall outside it.
+    <div class="note">${list.length} flight${list.length>1?"s":""} shown. The shaded band is the usual range (mean ± 2σ of the previous ${TREND_WINDOW} flights). Circled points are outside it: amber = note, red = check (beyond ± 3σ).
     ${list.length<TREND_MIN+1?` Flags start once ${TREND_MIN+1} flights are shown.`:""}</div></div>
-    <div class="card s-teal">${METRICS.map(([key,label])=>chartBlock(label,"t-"+key)).join("")}
-    <div class="note">X axis: the ECU's run count, so gaps show flights that were not downloaded. Ground runs (no time at flight throttle) appear in the start charts only. Tap a point to open that flight.</div></div>
+    <div class="card s-teal">${METRICS.map(([key,label])=>chartBlock(label,"t-"+key)+`<div id="tc-${key}"></div>`).join("")}
+    <div class="note">X axis: the ECU's run count, so gaps show flights that were not downloaded. Ground runs (no time at flight throttle) appear in the start charts only. Tap a point for its details.</div></div>
     <div class="card"><div class="btns"><button class="btn primary" onclick="exportTrends()">Trends workbook, all models (Excel)</button></div>
     <div class="note">A sheet per model with every flight's measures, the usual range and the flags, and Excel charts.</div></div>`;
+}
+// The card under a trend chart for the picked flight: value, usual range, and what to do.
+function trendCard(key,pts){
+  document.querySelectorAll("[id^=tc-]").forEach(e=>{e.innerHTML="";});
+  const el=$("#tc-"+key), p=pts.find(p=>p.f.key===trendPick.fk), m=METRICS.find(m=>m[0]===key);
+  if(!el||!p||!m)return;
+  const [,label,unit,dp]=m, lvl=p.flag?p.level:"";
+  el.innerHTML=`<div class="tcard ${lvl==="check"?"chk":lvl==="note"?"note":""}" style="--hc:${heliColour(p.f.serial)}">
+    <div><b>${lvl==="check"?"⚠ Check before the next flight":lvl==="note"?"Note: outside the usual range":"Within the usual range"}</b></div>
+    <div>${esc(label)}: <b>${fmtV(p.v,dp,unit)}</b>${p.lo!=null?` · usual ${dp?Math.max(0,p.lo).toFixed(dp):Math.round(Math.max(0,p.lo)).toLocaleString()}–${fmtV(p.hi,dp,unit)}`:" · no usual range yet"}</div>
+    <div class="sub">Run ${p.f.runs_ok} · ${esc(whenText(p.f))}</div>
+    <div class="btns"><button class="btn primary" onclick="openFlight('${esc(p.f.key)}')">Open flight</button>
+      ${p.flag&&!isSeen(p.f.key,key)?`<button class="btn" onclick="markSeen('${esc(p.f.key)}','${key}')">Seen it</button>`:p.flag?`<span class="sub">Seen</span>`:""}</div></div>`;
 }
 function drawTrends(){
   const list=trendList();
@@ -755,11 +811,12 @@ function drawTrends(){
     const x=pts.map(p=>p.f.runs_ok);
     drawChart(cv,{x,points:true,series:[{y:pts.map(p=>p.v),color:css("--accent")}],
       band:{lo:pts.map(p=>p.lo??null),hi:pts.map(p=>p.hi??null)},
-      marks:pts.map((p,i)=>p.flag?{i,color:css("--bad")}:null).filter(Boolean),
+      marks:pts.map((p,i)=>p.flag?{i,color:css(p.level==="check"?"--bad":"--warn")}:null).filter(Boolean),
       yfmt:v=>v.toFixed(dp),ystep:Math.pow(10,-dp),xfmt:v=>Math.round(v),xstep:1});
     cv.style.cursor="pointer";
     cv.onclick=e=>{const r=cv.getBoundingClientRect(),L=46,pw=r.width-54,lo=x[0]===x[x.length-1]?x[0]-1:x[0],hi=x[0]===x[x.length-1]?x[0]+1:x[x.length-1];
-      openFlight(pts[nearest(x,lo+Math.min(1,Math.max(0,(e.clientX-r.left-L)/pw))*(hi-lo))].f.key);};
+      trendPick={key,fk:pts[nearest(x,lo+Math.min(1,Math.max(0,(e.clientX-r.left-L)/pw))*(hi-lo))].f.key};trendCard(key,pts);};
+    if(trendPick&&trendPick.key===key)trendCard(key,pts);
     hover(cv,x,i=>`run ${pts[i].f.runs_ok} · ${pts[i].v.toFixed(dp)} ${unit}${pts[i].flag?" · outside usual range":""}`);
   }
 }
@@ -1507,7 +1564,7 @@ async function exportFlightReport(key){
     for(const [k,label,unit,dp] of METRICS){
       const p=trendSeries(list,k).find(p=>p.f===f); if(!p||p.lo==null)continue;
       const fmt=v=>unit==="rpm"?Math.round(v).toLocaleString("en-GB")+" rpm":(+v).toFixed(dp)+" "+unit;
-      if(p.flag) checks.push([`${label}: ${fmt(p.v)} is ${p.v>p.hi?"above":"below"} the usual range for this model (${fmt(p.lo)} to ${fmt(p.hi)}).`,"bad"]);
+      if(p.flag) checks.push([`${p.level==="check"?"Check":"Note"} - ${label}: ${fmt(p.v)} is ${p.v>p.hi?"above":"below"} the usual range for this model (${fmt(p.lo)} to ${fmt(p.hi)}).`,"bad"]);
     }
     const ranged=METRICS.some(([k])=>{const p=trendSeries(list,k).find(p=>p.f===f);return p&&p.lo!=null;});
     if(checks.length) checks.forEach(c=>{put({v:c[0],s:c[1]});merges.push(`A${R.length}:E${R.length}`);});
@@ -1653,8 +1710,12 @@ ${H("The hours bar under each photo",`<ul>
 <li><b>Green</b>: plenty of time left. <b>Amber</b>: 80 % of the interval used, plan a service. <b>Red</b> with a <b>Service due</b> label: the interval has been reached.</li>
 <li>If you entered the service hours but no interval, it shows the hours since service with no bar.</li>
 <li><b>Engine total</b> - shown instead when no service details have been entered. This is the ECU's own total run time for the turbine.</li></ul>`)}
-${H("Red labels",`<p>A red label under the bar is a <b>trend flag</b> from that model's latest flight: one of its figures (for example "Pump voltage in flight") was outside the usual range for that model.
-It is a prompt to look closer, not proof of a fault. See <a onclick="openHelp('trends')">Trends</a> for how the usual range works.</p>`)}
+${H("Warning strip",`<p>A coloured strip under the bar means a figure from that model's <b>latest flight</b> was outside its usual range, for example <b>"Start time 60 s (usual 38–58 s)"</b>.</p><ul>
+<li><b>Red "⚠ Check"</b> - well outside the usual range (beyond 3σ): look at it before the next flight.</li>
+<li><b>Amber "Note"</b> - just outside the usual range (beyond 2σ): often an unusual day (a cold first start, hot weather), worth a glance.</li>
+<li><b>Tap the strip</b> to open that model's Trends at the chart concerned, with the flight picked. Tap <b>Seen it</b> there and the strip goes away; the flag stays on the chart and in the flight list.</li>
+<li>"+1 more" means more than one figure was flagged; the worst is shown first.</li></ul>
+<p>It is a prompt to look closer, not proof of a fault. See <a onclick="openHelp('trends')">Trends</a> for how the usual range works.</p>`)}
 ${H("Tap a tile",`<p>Tapping a tile opens the <a onclick="openHelp('model')">model page</a> with the rest of the details.</p>`)}`,
 
 model:`
@@ -1665,7 +1726,7 @@ ${H("What's on it",`<ul>
 <li><b>Engine total</b> - the ECU's total run time for this turbine.</li>
 <li><b>Starts OK / failed</b> - the ECU's own counts of successful runs and failed starts. A rising failed count is worth investigating (glow plug, gas, fuel).</li>
 <li><b>Since last service</b> - hours since the service you entered, the bar against the interval, and when the service was done. "Set service hours ›" takes you to Settings if nothing is entered yet.</li>
-<li><b>Red labels</b> - trend flags on the latest flight.</li>
+<li><b>Warning strip</b> - a figure from the latest flight outside the usual range (red = check, amber = note). Tap it for the trend chart.</li>
 <li><b>Amber "flights not captured"</b> - the ECU counts every successful run. If the counts jump (say from run 560 to 563), the runs in between were flown but never downloaded, so they're missing from the trends.</li>
 <li><b>"N stored"</b> - how many of this model's flights the logger holds.</li></ul>`)}
 ${H("Buttons",`<ul>
@@ -1683,7 +1744,7 @@ ${H("Each line in the list",`<ul>
 <li><b>Grey "ground run"</b> - the turbine ran but never reached flight power (90 % throttle or more, for more than 30 seconds after it was running), for example a test run on the bench. Ground runs are left out of the in-flight trends.</li>
 <li><b>Red shutdown reason</b> (for example "Overtemperature") - the ECU stopped the engine itself instead of a normal "Shut down via RC".</li>
 <li><b>Amber "failsafe ×2"</b> - the ECU went into failsafe (lost the receiver signal) during the run.</li>
-<li><b>Red "trend flags"</b> - how many figures were outside the model's usual range.</li>
+<li><b>Red or amber figure</b>, e.g. "Start time 60 s (usual 38–58 s)" - outside the model's usual range: red = check (beyond 3σ), amber = note (beyond 2σ).</li>
 <li><b>Amber "no log"</b> - only the summary was saved; the second-by-second log wasn't available.</li></ul>`)}
 ${H("Filters",`<p>The filter panel at the top folds up to one line when you're not using it. Your choices are remembered.</p><ul>
 <li><b>Model</b> - all models, or just one.</li>
@@ -1712,7 +1773,7 @@ ${H("The figures",`<ul>
 <li><b>Failsafes</b> - how many times, and for how long in total, the ECU was in failsafe.</li>
 <li><b>Engine total</b> and <b>Starts OK / failed</b> - the ECU's lifetime counters at the time of this flight.</li></ul>
 <p>"Shutdown reason and failsafes are only shown when…" appears when the ECU had been switched off and on before the logger was plugged in. The ECU clears those two at power-up, so plug the logger in <b>before</b> switching the model off to keep them.</p>
-<p><b>Red labels</b> at the top are trend flags: figures outside this model's usual range (see <a onclick="openHelp('trends')">Trends</a>).</p>`)}
+<p><b>Trend flags</b> at the top list each figure outside this model's usual range, marked <b>Check</b> (red) or <b>Note</b> (amber). <b>Trend ›</b> opens the chart for it (see <a onclick="openHelp('trends')">Trends</a>).</p>`)}
 ${H("The charts",`<ul>
 <li><b>Throttle position</b> - the throttle the ECU received from your transmitter, 0-100 %.</li>
 <li><b>RPM and set RPM</b> - the turbine speed (solid) and the speed the ECU was aiming for (dashed grey). A gap between them shows the turbine lagging behind the throttle.</li>
@@ -1732,9 +1793,9 @@ trends:`
 ${H("Reading a chart",`<ul>
 <li>Each <b>dot</b> is one flight. Along the bottom is the ECU's run number, so a gap means flights that weren't downloaded.</li>
 <li>The <b>shaded band</b> is the <b>usual range</b>: the average of that model's previous 10 flights, plus or minus two standard deviations (about 95 % of normal flights fall inside it).</li>
-<li>A <b>circled dot</b> is outside the band: a <b>trend flag</b>. One flag can just be an unusual day (hot weather, a different fuel batch); the same figure drifting for several flights is the thing to act on.</li>
+<li>A <b>circled dot</b> is outside the band: a <b>trend flag</b>. <b>Amber</b> = a note (outside 2σ); <b>red</b> = check before the next flight (outside 3σ, which normal flights almost never reach). One amber flag can just be an unusual day (a cold first start, hot weather, a different fuel batch); the same figure drifting for several flights, or any red one, is the thing to act on.</li>
 <li>The band only appears once a model has 5 earlier flights, so flags start from the 6th flight shown.</li>
-<li><b>Tap a dot</b> to open that flight.</li></ul>`)}
+<li><b>Tap a dot</b> for a card under the chart: the value, the usual range, the run and date, <b>Open flight</b>, and for a flag <b>Seen it</b> (clears the warning strip on the Fleet page).</li></ul>`)}
 ${H("The measures, and what a change can mean",`<ul>
 <li><b>Pump voltage in flight</b> - creeping up: fuel restriction (filter, kinked or hardening tubing, air leak) or a tiring pump.</li>
 <li><b>Start time, ignition to run</b> - getting longer: glow plug, starter, gas or fuel delivery at start.</li>
