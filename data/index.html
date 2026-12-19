@@ -690,23 +690,24 @@ function closeFlight(){detailKey=null;render();}
 async function showFlight(key){
   const f=flights.find(x=>x.key===key); if(!f){detailKey=null;render();return;}
   const lr=f.last_run, list=bySerial()[f.serial], flags=flagsFor(f,list);
+  // The flagged figure's own box is outlined in the flag's colour.
+  const hl=k=>{const x=flags.find(x=>x.key===k);return x?` style="box-shadow:inset 0 0 0 2.5px var(--${x.level==="check"?"bad":"warn"})"`:"";};
   const sess=f.session_values_valid;
   $("#view").innerHTML=`<button class="back" onclick="closeFlight()">‹ All flights</button>
   <div class="card heli" style="--hc:${heliColour(f.serial)}">
     <div class="row"><h2>${esc(heliName(f.serial))} · run ${f.runs_ok}</h2><span class="sub">ECU ${esc(f.serial)}</span></div>
     <div class="sub">${esc(whenText(f))}${f.time_source==="back_calculated"?"":" · times not available for this download"}</div>
-    ${flags.length?`<div class="fbox"><b>Trend flags</b> <span class="sub">outside this model's usual range</span>
-      ${flags.map(x=>`<div class="fl"><div><span class="pill ${x.level==="check"?"bad":"warn"}" style="margin:0 6px 0 0">${x.level==="check"?"Check":"Note"}</span>${esc(flagText(x,false))}</div>
-        <button class="btn" style="flex:none" onclick="showTrend('${esc(f.serial)}','${x.key}','${esc(f.key)}')">Trend ›</button></div>`).join("")}</div>`:""}
+    ${flags.map(x=>`<div class="fstrip big ${x.level==="check"?"chk":"note"}" onclick="showTrend('${esc(f.serial)}','${x.key}','${esc(f.key)}')">
+      <b>${x.level==="check"?"⚠ Check before the next flight":"Note: outside the usual range"}</b><br>${esc(flagText(x,false))} <span>· Trend ›</span></div>`).join("")}
     <div class="grid">
       <div class="kv"><div class="k">Run time</div><div class="v">${mmss(runSecs(f))}</div></div>
-      <div class="kv"><div class="k">Start, ignition to run</div><div class="v">${lr.start_s>=0?lr.start_s+" s":"–"}</div></div>
-      <div class="kv"><div class="k">Peak EGT, start</div><div class="v">${lr.peak_start_egt_c} °C</div></div>
-      <div class="kv"><div class="k">Max EGT, flight</div><div class="v">${flew(f)?lr.max_egt_c+" °C":"– ground run"}</div></div>
-      <div class="kv"><div class="k">Mean RPM, flight</div><div class="v">${flew(f)?Math.round(lr.mean_flight_rpm).toLocaleString():"–"}</div></div>
-      <div class="kv"><div class="k">Lowest RPM, flight</div><div class="v">${flew(f)?lr.min_flight_rpm.toLocaleString():"–"}</div></div>
-      <div class="kv"><div class="k">Mean pump, flight</div><div class="v">${flew(f)?lr.mean_flight_pump_v.toFixed(3)+" V":"–"}</div></div>
-      <div class="kv"><div class="k">Lowest battery, start</div><div class="v">${lr.min_start_batt_v.toFixed(2)} V</div></div>
+      <div class="kv"${hl("start_s")}><div class="k">Start, ignition to run</div><div class="v">${lr.start_s>=0?lr.start_s+" s":"–"}</div></div>
+      <div class="kv"${hl("peak_start_egt_c")}><div class="k">Peak EGT, start</div><div class="v">${lr.peak_start_egt_c} °C</div></div>
+      <div class="kv"${hl("max_egt_c")}><div class="k">Max EGT, flight</div><div class="v">${flew(f)?lr.max_egt_c+" °C":"– ground run"}</div></div>
+      <div class="kv"${hl("mean_flight_rpm")}><div class="k">Mean RPM, flight</div><div class="v">${flew(f)?Math.round(lr.mean_flight_rpm).toLocaleString():"–"}</div></div>
+      <div class="kv"${hl("min_flight_rpm")}><div class="k">Lowest RPM, flight</div><div class="v">${flew(f)?lr.min_flight_rpm.toLocaleString():"–"}</div></div>
+      <div class="kv"${hl("mean_flight_pump_v")}><div class="k">Mean pump, flight</div><div class="v">${flew(f)?lr.mean_flight_pump_v.toFixed(3)+" V":"–"}</div></div>
+      <div class="kv"${hl("min_start_batt_v")}><div class="k">Lowest battery, start</div><div class="v">${lr.min_start_batt_v.toFixed(2)} V</div></div>
       <div class="kv"><div class="k">Shutdown</div><div class="v" style="font-size:14px">${sess?esc(OFFS[f.off_condition]||f.off_condition):"–"}</div></div>
       <div class="kv"><div class="k">Failsafes</div><div class="v">${sess?f.failsafe_count+(f.failsafe_count?" ("+f.failsafe_time_s+" s)":""):"–"}</div></div>
       <div class="kv"><div class="k">Engine total</div><div class="v">${hours(f.total_run_time_s)}</div></div>
@@ -1775,7 +1776,7 @@ ${H("The figures",`<ul>
 <li><b>Failsafes</b> - how many times, and for how long in total, the ECU was in failsafe.</li>
 <li><b>Engine total</b> and <b>Starts OK / failed</b> - the ECU's lifetime counters at the time of this flight.</li></ul>
 <p>"Shutdown reason and failsafes are only shown when…" appears when the ECU had been switched off and on before the logger was plugged in. The ECU clears those two at power-up, so plug the logger in <b>before</b> switching the model off to keep them.</p>
-<p><b>Trend flags</b> at the top list each figure outside this model's usual range, marked <b>Check</b> (red) or <b>Note</b> (amber). <b>Trend ›</b> opens the chart for it (see <a onclick="openHelp('trends')">Trends</a>).</p>`)}
+<p>A <b>coloured banner</b> at the top shows each figure outside this model's usual range: <b>red "Check before the next flight"</b> or <b>amber "Note"</b>. Tap it to open the trend chart for that figure (see <a onclick="openHelp('trends')">Trends</a>).</p>`)}
 ${H("The charts",`<ul>
 <li><b>Throttle position</b> - the throttle the ECU received from your transmitter, 0-100 %.</li>
 <li><b>RPM and set RPM</b> - the turbine speed (solid) and the speed the ECU was aiming for (dashed grey). A gap between them shows the turbine lagging behind the throttle.</li>
