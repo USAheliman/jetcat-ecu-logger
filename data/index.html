@@ -327,7 +327,9 @@ function flagText(x,short){const lo=Math.max(0,x.lo),dp=x.dp;
 // trend charts and in the flight list). Kept on this phone / in this browser.
 let seen={};try{seen=JSON.parse(localStorage.getItem("jcl.seen")||"{}");}catch(e){}
 const isSeen=(fk,mk)=>(seen[fk]||[]).includes(mk);
-function markSeen(fk,mk){(seen[fk]=seen[fk]||[]).includes(mk)||seen[fk].push(mk);try{localStorage.setItem("jcl.seen",JSON.stringify(seen));}catch(e){}render();}
+function saveSeen(){try{localStorage.setItem("jcl.seen",JSON.stringify(seen));}catch(e){}render();}
+function markSeen(fk,mk){(seen[fk]=seen[fk]||[]).includes(mk)||seen[fk].push(mk);saveSeen();}
+function unmarkSeen(fk,mk){seen[fk]=(seen[fk]||[]).filter(k=>k!==mk);if(!seen[fk].length)delete seen[fk];saveSeen();}
 // Open a model's trends at one chart with one flight picked (its card under the chart).
 let trendPick=null;   // {key: metric, fk: flight key}
 function showTrend(serial,metric,fk){
@@ -808,7 +810,7 @@ function trendCard(key,pts){
     <div>${esc(label)}: <b>${fmtV(p.v,dp,unit)}</b>${p.lo!=null?` · usual ${dp?Math.max(0,p.lo).toFixed(dp):Math.round(Math.max(0,p.lo)).toLocaleString()}–${fmtV(p.hi,dp,unit)}`:" · no usual range yet"}</div>
     <div class="sub">Run ${p.f.runs_ok} · ${esc(whenText(p.f))}</div>
     <div class="btns"><button class="btn primary" onclick="openFlight('${esc(p.f.key)}')">Open flight</button>
-      ${p.flag&&!isSeen(p.f.key,key)?`<button class="btn" onclick="markSeen('${esc(p.f.key)}','${key}')">Seen it</button>`:p.flag?`<span class="sub">Seen</span>`:""}</div></div>`;
+      ${p.flag&&!isSeen(p.f.key,key)?`<button class="btn" onclick="markSeen('${esc(p.f.key)}','${key}')">Seen it</button>`:p.flag?`<button class="btn" onclick="unmarkSeen('${esc(p.f.key)}','${key}')">Not seen (undo)</button>`:""}</div></div>`;
 }
 function drawTrends(){
   const list=trendList();
@@ -1721,7 +1723,7 @@ ${H("The hours bar under each photo",`<ul>
 ${H("Warning strip",`<p>A coloured strip under the bar means a figure from that model's <b>latest flight</b> was outside its usual range, for example <b>"Start time 60 s (usual 38–58 s)"</b>.</p><ul>
 <li><b>Red "⚠ Check"</b> - well outside the usual range (beyond 3σ): look at it before the next flight.</li>
 <li><b>Amber "Note"</b> - just outside the usual range (beyond 2σ): often an unusual day (a cold first start, hot weather), worth a glance.</li>
-<li>The strip <b>flashes</b> (red faster than amber) until you've seen it. <b>Tap the strip</b> to open that model's Trends at the chart concerned, with the flight picked. Tap <b>Seen it</b> there and the strip goes away; the flag stays on the chart and in the flight list.</li>
+<li>The strip <b>flashes</b> (red faster than amber) until you've seen it. <b>Tap the strip</b> to open that model's Trends at the chart concerned, with the flight picked. Tap <b>Seen it</b> there and the strip goes away; the flag stays on the chart and in the flight list. <b>Not seen (undo)</b> on the same card brings it back.</li>
 <li>"+1 more" means more than one figure was flagged; the worst is shown first.</li></ul>
 <p>It is a prompt to look closer, not proof of a fault. See <a onclick="openHelp('trends')">Trends</a> for how the usual range works.</p>`)}
 ${H("Tap a tile",`<p>Tapping a tile opens the <a onclick="openHelp('model')">model page</a> with the rest of the details.</p>`)}`,
