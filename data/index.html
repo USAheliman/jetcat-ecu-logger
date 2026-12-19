@@ -144,12 +144,12 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .tile .pill{font-size:11px;padding:1px 7px;margin:5px 4px 0 0}
 /* Flag strip across a Fleet tile / model card: red = check before the next flight, amber = note. */
 .fstrip{margin:8px 0 0;padding:7px 9px;border-radius:9px;font-size:12.5px;line-height:1.3;cursor:pointer;color:#fff}
-.fstrip.chk{background:var(--bad)} .fstrip.note{background:var(--warn)}
+.fstrip.chk{background:#b91c1c} .fstrip.note{background:#b45309}
 .fstrip span{opacity:.85;white-space:nowrap} .fstrip.big{font-size:15px;padding:10px 12px}
 /* Flashes until "Seen it" (red faster than amber); still for anyone who has reduced motion on. */
-@keyframes fflash{50%{filter:brightness(1.35);box-shadow:0 0 0 3px color-mix(in srgb,currentColor 0%,transparent),0 0 14px var(--glow)}}
+@keyframes fflash{0%,100%{box-shadow:0 0 0 0 var(--glow)}50%{box-shadow:0 0 0 4px var(--glow);filter:brightness(.82)}}
 .fstrip.flash{animation:fflash 1.6s ease-in-out infinite}.fstrip.flash.chk{animation-duration:.9s}
-.fstrip.chk{--glow:var(--bad)}.fstrip.note{--glow:var(--warn)}
+.fstrip.chk{--glow:#ef4444}.fstrip.note{--glow:#f59e0b}
 @media (prefers-reduced-motion:reduce){.fstrip.flash{animation:none}}
 .tcard{margin:6px 0 14px;padding:9px 11px;border-radius:10px;border-left:4px solid var(--hc,var(--accent));background:var(--bg);font-size:14px}
 .tcard.chk{border-left-color:var(--bad)} .tcard.note{border-left-color:var(--warn)}
@@ -499,6 +499,10 @@ function drawChart(canvas,opt){
     c.stroke();c.setLineDash([]);c.globalAlpha=1;
     if(opt.points)s.y.forEach((v,i)=>{if(v==null)return;c.fillStyle=s.color;c.beginPath();c.arc(X(xs[i]),Y(v),3,0,7);c.fill();});}
   for(const m of opt.marks||[]){const s=opt.series[0];c.strokeStyle=m.color;c.lineWidth=2;c.beginPath();c.arc(X(xs[m.i]),Y(s.y[m.i]),6,0,7);c.stroke();}
+  if(opt.pick){const s=opt.series[0],i=opt.pick.i,px=X(xs[i]),py=Y(s.y[i]);   // the flight shown in the card below
+    c.save();c.strokeStyle=opt.pick.color;c.globalAlpha=.45;c.lineWidth=1.5;c.setLineDash([4,4]);c.beginPath();c.moveTo(px,T);c.lineTo(px,T+ph);c.stroke();c.restore();
+    c.fillStyle=opt.pick.color;c.beginPath();c.arc(px,py,9,0,7);c.fill();
+    c.strokeStyle=css("--card");c.lineWidth=3;c.beginPath();c.arc(px,py,9,0,7);c.stroke();}
   canvas._map={xmin,xmax,L,pw,T,ph};   // for the tap/drag cursor
 }
 function chartBlock(title,id){return `<div class="chart"><div class="t">${esc(title)}<span id="${id}-v"></span></div><canvas id="${id}"></canvas></div>`;}
@@ -819,13 +823,15 @@ function drawTrends(){
     const pts=trendSeries(list,key), cv=$("#t-"+key); if(!cv) continue;
     if(!pts.length){cv.outerHTML=`<div class="note">No flights yet - only ground runs, which are left out of the in-flight charts.</div>`;continue;}
     const x=pts.map(p=>p.f.runs_ok);
-    drawChart(cv,{x,points:true,series:[{y:pts.map(p=>p.v),color:css("--accent")}],
+    const paint=()=>{const pi=trendPick&&trendPick.key===key?pts.findIndex(p=>p.f.key===trendPick.fk):-1;
+    drawChart(cv,{x,points:true,pick:pi>=0?{i:pi,color:css(pts[pi].flag?(pts[pi].level==="check"?"--bad":"--warn"):"--accent")}:null,series:[{y:pts.map(p=>p.v),color:css("--accent")}],
       band:{lo:pts.map(p=>p.lo??null),hi:pts.map(p=>p.hi??null)},
       marks:pts.map((p,i)=>p.flag?{i,color:css(p.level==="check"?"--bad":"--warn")}:null).filter(Boolean),
-      yfmt:v=>v.toFixed(dp),ystep:Math.pow(10,-dp),xfmt:v=>Math.round(v),xstep:1});
+      yfmt:v=>v.toFixed(dp),ystep:Math.pow(10,-dp),xfmt:v=>Math.round(v),xstep:1});};
+    paint();cv._paint=paint;
     cv.style.cursor="pointer";
     cv.onclick=e=>{const r=cv.getBoundingClientRect(),L=46,pw=r.width-54,lo=x[0]===x[x.length-1]?x[0]-1:x[0],hi=x[0]===x[x.length-1]?x[0]+1:x[x.length-1];
-      trendPick={key,fk:pts[nearest(x,lo+Math.min(1,Math.max(0,(e.clientX-r.left-L)/pw))*(hi-lo))].f.key};trendCard(key,pts);};
+      trendPick={key,fk:pts[nearest(x,lo+Math.min(1,Math.max(0,(e.clientX-r.left-L)/pw))*(hi-lo))].f.key};document.querySelectorAll("canvas[id^=t-]").forEach(c=>c._paint&&c._paint());trendCard(key,pts);};
     if(trendPick&&trendPick.key===key)trendCard(key,pts);
     hover(cv,x,i=>`run ${pts[i].f.runs_ok} · ${pts[i].v.toFixed(dp)} ${unit}${pts[i].flag?" · outside usual range":""}`);
   }
@@ -1803,6 +1809,7 @@ trends:`
 ${H("Reading a chart",`<ul>
 <li>Each <b>dot</b> is one flight. Along the bottom is the ECU's run number, so a gap means flights that weren't downloaded.</li>
 <li>The <b>shaded band</b> is the <b>usual range</b>: the average of that model's previous 10 flights, plus or minus two standard deviations (about 95 % of normal flights fall inside it).</li>
+<li>Tap a dot: it turns into a <b>big dot</b> with a dashed line, and the card under the chart shows that flight.</li>
 <li>A <b>circled dot</b> is outside the band: a <b>trend flag</b>. <b>Amber</b> = a note (outside 2σ); <b>red</b> = check before the next flight (outside 3σ, which normal flights almost never reach). One amber flag can just be an unusual day (a cold first start, hot weather, a different fuel batch); the same figure drifting for several flights, or any red one, is the thing to act on.</li>
 <li>The band only appears once a model has 5 earlier flights, so flags start from the 6th flight shown.</li>
 <li><b>Tap a dot</b> for a card under the chart: the value, the usual range, the run and date, <b>Open flight</b>, and for a flag <b>Seen it</b> (clears the warning strip on the Fleet page).</li></ul>`)}
