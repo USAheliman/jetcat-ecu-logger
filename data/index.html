@@ -340,7 +340,9 @@ function flagStrip(s,last,flags,big){
   return `<div class="fstrip ${chk?"chk":"note"}${big?" big":""}" onclick="event.stopPropagation();showTrend('${esc(s)}','${x.key}','${esc(last.key)}')">
     <b>${chk?"⚠ Check":"Note"}:</b> ${esc(flagText(x,true))}${open.length>1?` <span>+${open.length-1} more</span>`:""}</div>`;
 }
-function flagPills(flags){return flags.map(x=>`<span class="pill ${x.level==="check"?"bad":"warn"}">${esc(flagText(x,true))}</span>`).join("");}
+// Flag pills in the flight list: tapping one opens the trend chart first (Open flight is on its card).
+function flagPills(f,flags){return flags.map(x=>`<span class="pill ${x.level==="check"?"bad":"warn"}" style="cursor:pointer"
+  onclick="event.stopPropagation();showTrend('${esc(f.serial)}','${x.key}','${esc(f.key)}')">${esc(flagText(x,true))} ›</span>`).join("");}
 
 // ---------------------------------------------------------------- flight filters
 // Flights tab filters. Heli and date also apply to the Trends tab; the CSV export on the
@@ -646,7 +648,7 @@ function flightItem(f,g){
         <div class="sub">${esc(whenText(f))}</div>
         <div>${isAbnormal(f)?`<span class="pill bad">${esc(OFFS[f.off_condition]||"Off "+f.off_condition)}</span>`:""}
           ${hadFailsafe(f)?`<span class="pill warn">failsafe ×${f.failsafe_count}</span>`:""}
-          ${flagPills(flags)}
+          ${flagPills(f,flags)}
           ${f.log_status!=="full"?`<span class="pill warn">no log</span>`:""}</div></div>
       <div style="text-align:right"><div><b>${mmss(runSecs(f))}</b></div><div class="sub">${f.last_run.max_egt_c} °C max</div></div>
     </div>`;
@@ -1744,7 +1746,7 @@ ${H("Each line in the list",`<ul>
 <li><b>Grey "ground run"</b> - the turbine ran but never reached flight power (90 % throttle or more, for more than 30 seconds after it was running), for example a test run on the bench. Ground runs are left out of the in-flight trends.</li>
 <li><b>Red shutdown reason</b> (for example "Overtemperature") - the ECU stopped the engine itself instead of a normal "Shut down via RC".</li>
 <li><b>Amber "failsafe ×2"</b> - the ECU went into failsafe (lost the receiver signal) during the run.</li>
-<li><b>Red or amber figure</b>, e.g. "Start time 60 s (usual 38–58 s)" - outside the model's usual range: red = check (beyond 3σ), amber = note (beyond 2σ).</li>
+<li><b>Red or amber figure</b>, e.g. "Start time 60 s (usual 38–58 s) ›" - outside the model's usual range: red = check (beyond 3σ), amber = note (beyond 2σ). Tap it for the trend chart; <b>Open flight</b> is on the card under the chart. Tap anywhere else on the row for the flight itself.</li>
 <li><b>Amber "no log"</b> - only the summary was saved; the second-by-second log wasn't available.</li></ul>`)}
 ${H("Filters",`<p>The filter panel at the top folds up to one line when you're not using it. Your choices are remembered.</p><ul>
 <li><b>Model</b> - all models, or just one.</li>
