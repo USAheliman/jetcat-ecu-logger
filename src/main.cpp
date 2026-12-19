@@ -13,6 +13,7 @@
 // bridge is adapted from Malcolm Messiter's LockDownRadioControl, with his permission.
 
 #include <Arduino.h>
+#include <algorithm>
 #include <sys/time.h>
 #include <time.h>
 #include "config.h"
@@ -38,6 +39,7 @@
 const char* FW = FW_VERSION;
 
 static Leds leds;
+static void showTrend();
 static EcuLink ecu;
 static char* xloBuf = nullptr;
 
@@ -61,6 +63,7 @@ static void gaugeLeds(LedMode m) {
     leds.set(g == 0 ? m : LedMode::Off, g == 1 ? m : LedMode::Off, g == 2 ? m : LedMode::Off);
 }
 static void showIdle() {
+    if (g_trendLevel) { showTrend(); return; }
     if (!cfg::HAS_BATTERY || power::gaugeLevel() < 0) { leds.set(pwrLed(), LedMode::Off, LedMode::Off); return; }
     if (power::charge() == power::Charge::Full) leds.set(LedMode::Off, LedMode::Off, LedMode::On);
     else if (power::charge() == power::Charge::Charging) gaugeLeds(LedMode::SlowFlash);
@@ -68,7 +71,19 @@ static void showIdle() {
     else leds.set(pwrLed(), LedMode::Off, LedMode::Off);
 }
 static void showDownload() { leds.set(pwrLed(), LedMode::On, LedMode::SlowFlash); }
-static void showSaved()    { leds.set(pwrLed(), LedMode::On, LedMode::On); }
+
+// Trend flag on the flight just saved (same rule as the phone app's Trends): 0 none, 1 note
+// (outside mean ± 2σ of this model's previous 10 flights), 2 check (outside ± 3σ). Shown on the
+// LEDs from the save until the logger sleeps or an ECU is plugged in again:
+//   note  = green steady with a short yellow blink;  check = red and green alternating.
+int g_trendLevel = 0;
+String g_trendText;          // e.g. "note: start_s 60 (usual 38-58)"
+static bool trendTest = false;   // console "trend test" - lights only
+static void showTrend() {
+    if (g_trendLevel >= 2) leds.set(LedMode::AltA, LedMode::Off, LedMode::AltB);
+    else leds.set(LedMode::Off, LedMode::Blip, LedMode::On);
+}
+static void showSaved()    { if (g_trendLevel) showTrend(); else leds.set(pwrLed(), LedMode::On, LedMode::On); }
 static void showFault()    { leds.set(LedMode::FastFlash, LedMode::FastFlash, LedMode::FastFlash); }
 
 bool clockValid() { return time(nullptr) > 1700000000; }
@@ -241,6 +256,8 @@ static bool saveFlight(const String& key, bool clockOk, time_t now, long sysTime
     return true;
 }
 
+static int trendEvaluate(const String& key, String& text);
+
 // ---------------------------------------------------------------- download
 static bool doDownload() {
     showDownload();
@@ -342,8 +359,12 @@ static bool doDownload() {
     Con.printf("[dl] parsed %u rows, %u bad, %u runs, wrap joined %s\n", (unsigned)parsed.rowCount,
                   (unsigned)parsed.badLines, (unsigned)parsed.runs.size(), parsed.wrapJoined ? "yes" : "no");
 
-    return saveFlight(key, clockValid(), now, sysTime, rty, ri1, ra1, rfi, rrc, rs1, rac,
-                      parsed, logStatus, xloBuf, len);
+    if (!saveFlight(key, clockValid(), now, sysTime, rty, ri1, ra1, rfi, rrc, rs1, rac,
+                    parsed, logStatus, xloBuf, len)) return false;
+    g_trendLevel = trendEvaluate(key, g_trendText);
+    trendTest = false;
+    Con.println("[trend] " + key + ": " + (g_trendLevel == 2 ? "CHECK - " : g_trendLevel == 1 ? "note - " : "within the usual range") + g_trendText);
+    return true;
 }
 
 // ---------------------------------------------------------------- re-summarise stored flights
@@ -417,6 +438,86 @@ static bool reparseFlight(const String& key) {
                key.c_str(), (unsigned)parsed.runs.size(), (long)s.firstT, (long)s.lastT,
                before.c_str(), (long)s.flightSecs, ok ? "" : " - SAVE FAILED");
     return ok;
+}
+
+// ---------------------------------------------------------------- trend flag (on board)
+// The phone app's rule (data/index.html trendSeries), for one model's flights on this logger:
+// each figure of the newest flight against mean ± 2σ / 3σ of the previous TREND_WINDOW flights
+// (at least TREND_MIN). In-flight figures only count flights that flew (mean flight RPM > 0);
+// a figure below 0 (not measured) is left out. Uses the summaries kept on the logger, so its
+// history can be shorter than the phone's: then it flags less, never more.
+static const char* TREND_KEYS[] = {"mean_flight_pump_v", "start_s", "peak_start_egt_c", "mean_flight_egt_c",
+                                   "max_egt_c", "mean_flight_rpm", "min_flight_rpm", "min_start_batt_v"};
+static const bool TREND_INFLIGHT[] = {true, false, false, true, true, true, true, false};
+static constexpr int TREND_WINDOW = 10, TREND_MIN = 5;
+
+static int trendEvaluate(const String& key, String& text) {
+    text = "";
+    int dash = key.indexOf('-');
+    if (dash < 0) return 0;
+    String serial = key.substring(0, dash);
+    long newRun = key.substring(dash + 1).toInt();
+    std::vector<std::pair<long, String>> ks;   // this model's flights up to the new one, by run
+    for (const String& k : store::listKeys()) {
+        if (!k.startsWith(serial + "-")) continue;
+        long r = k.substring(dash + 1).toInt();
+        if (r <= newRun) ks.push_back({r, k});
+    }
+    std::sort(ks.begin(), ks.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    // Newest flight last; read at most the 3*TREND_WINDOW before it (ground runs are skipped for some figures).
+    if (ks.empty() || ks.back().first != newRun) return 0;
+    size_t from = ks.size() > (size_t)(3 * TREND_WINDOW + 1) ? ks.size() - (3 * TREND_WINDOW + 1) : 0;
+    struct V { float v[8]; bool flew; };
+    std::vector<V> vals;
+    for (size_t i = from; i < ks.size(); ++i) {
+        String j = store::readText("/flights/" + ks[i].second + ".json");
+        V x; x.flew = jsonField(j, "mean_flight_rpm").toFloat() > 0;
+        for (int m = 0; m < 8; ++m) { String f = jsonField(j, TREND_KEYS[m]); x.v[m] = f.length() ? f.toFloat() : -1; }
+        vals.push_back(x);
+    }
+    const V& cur = vals.back();
+    int level = 0;
+    for (int m = 0; m < 8; ++m) {
+        if (cur.v[m] < 0 || (TREND_INFLIGHT[m] && !cur.flew)) continue;
+        std::vector<float> prev;
+        for (int i = (int)vals.size() - 2; i >= 0 && (int)prev.size() < TREND_WINDOW; --i) {
+            if (vals[i].v[m] < 0 || (TREND_INFLIGHT[m] && !vals[i].flew)) continue;
+            prev.push_back(vals[i].v[m]);
+        }
+        if ((int)prev.size() < TREND_MIN) continue;
+        double mean = 0, ss = 0;
+        for (float p : prev) mean += p;
+        mean /= prev.size();
+        for (float p : prev) ss += (p - mean) * (p - mean);
+        double sd = sqrt(ss / (prev.size() - 1));
+        double v = cur.v[m];
+        if (v >= mean - 2 * sd && v <= mean + 2 * sd) continue;
+        int l = (v < mean - 3 * sd || v > mean + 3 * sd) ? 2 : 1;
+        if (l > level) level = l;
+        if (text.length()) text += "; ";
+        text += String(l == 2 ? "check: " : "note: ") + TREND_KEYS[m] + " " + String(v, 2) +
+                " (usual " + String(mean - 2 * sd, 2) + " to " + String(mean + 2 * sd, 2) + ")";
+    }
+    return level;
+}
+
+static void trendCommand(const String& arg) {
+    if (arg == "test note" || arg == "test check") {
+        g_trendLevel = arg == "test check" ? 2 : 1; trendTest = true;
+        if (state == State::Saved || state == State::Idle) showTrend();
+        Con.println("showing the " + arg.substring(5) + " lights - 'trend off' to stop");
+    } else if (arg == "off") {
+        g_trendLevel = 0; trendTest = false; g_trendText = "";
+        if (state == State::Saved) showSaved(); else if (state == State::Idle) showIdle();
+        Con.println("trend lights off");
+    } else if (store::validKey(arg)) {
+        String t; int l = trendEvaluate(arg, t);
+        Con.println(arg + ": " + (l == 2 ? "CHECK" : l == 1 ? "note" : "within the usual range") + (t.length() ? " - " + t : ""));
+    } else {
+        Con.println(g_trendLevel ? String("showing: ") + (g_trendLevel == 2 ? "check" : "note") + (trendTest ? " (test)" : " - " + g_trendText)
+                                 : String("no trend flag showing"));
+        Con.println("trend <key> = check a stored flight; trend test note|check = show the lights; trend off");
+    }
 }
 
 static void reparse(const String& arg) {
@@ -523,6 +624,7 @@ static void printHelp() {
         "  dl                download again now (duplicates are still skipped)\n"
         "  pull <ip>         copy flights + model names from another logger on WiFi\n"
         "  reparse <key>|all rebuild summaries + CSVs from the stored raw logs\n"
+        "  trend [<key>]     trend flag showing; check a stored flight; 'trend test note|check', 'trend off'\n"
         "  wifi <ssid> <pw>  join home WiFi (for the browser and OTA updates); 'wifi off' to stop\n"
         "  net               WiFi, Bluetooth and firmware partition status\n"
         "  power             battery, wake reason, time left before sleep (battery build)\n"
@@ -586,6 +688,7 @@ static void handleCommand(String line) {
     else if (cmd == "dl") state = State::Download;
     else if (cmd == "pull") pullFrom(arg);
     else if (cmd == "reparse") reparse(arg);
+    else if (cmd == "trend") trendCommand(arg);
     else if (cmd == "wifi") {
         if (arg == "off" || !arg.length()) { net::setWifi("", ""); Con.println("WiFi off"); return; }
         // wifi MyNet password   or, for a name with spaces:   wifi "My Net" password
@@ -749,6 +852,7 @@ void loop() {
                 Reply r = ecu.query(Cmd::RTY);
                 if (!r.timeout && r.ok) {
                     Con.println("[ecu] connected: " + r.raw);
+                    g_trendLevel = 0; g_trendText = ""; trendTest = false;   // plugged in again: flag lights end
                     owner::ecuConnected(true);
                     state = State::Download;
                 }

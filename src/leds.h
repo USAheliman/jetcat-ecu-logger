@@ -3,7 +3,8 @@
 #include <Arduino.h>
 #include "config.h"
 
-enum class LedMode : uint8_t { Off, On, SlowFlash, FastFlash };
+// Blip: a short flash (150 ms) every 1.5 s. AltA / AltB: on in turn, 0.4 s each (two LEDs alternating).
+enum class LedMode : uint8_t { Off, On, SlowFlash, FastFlash, Blip, AltA, AltB };
 
 class Leds {
 public:
@@ -18,6 +19,8 @@ public:
         uint32_t t = millis();
         bool slow = (t / 500) % 2 == 0;   // 1 Hz
         bool fast = (t / 125) % 2 == 0;   // 4 Hz
+        bool blip = (t % 1500) < 150;
+        bool altA = (t / 400) % 2 == 0;
         for (int i = 0; i < 3; ++i) {
             bool on = false;
             switch (modes_[i]) {
@@ -25,6 +28,9 @@ public:
                 case LedMode::On: on = true; break;
                 case LedMode::SlowFlash: on = slow; break;
                 case LedMode::FastFlash: on = fast; break;
+                case LedMode::Blip: on = blip; break;
+                case LedMode::AltA: on = altA; break;
+                case LedMode::AltB: on = !altA; break;
             }
             write(pins_[i], on);
         }

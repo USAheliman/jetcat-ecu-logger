@@ -153,6 +153,7 @@ static void hStatus() {
     String j = "{";
     j += "\"fw\":\"" + jsonEsc(FW) + "\",";
     j += "\"state\":\"" + String(stateName()) + "\",";
+    j += "\"trend\":" + String(g_trendLevel) + ",";   // trend flag on the last flight: 0 none, 1 note, 2 check
     j += "\"downloading\":" + String(g_downloading ? "true" : "false") + ",";
     j += "\"dump_bytes\":" + String((unsigned)g_dumpBytes) + ",";
     j += "\"last\":\"" + jsonEsc(g_lastResult) + "\",";
