@@ -799,7 +799,7 @@ function trendsView(){
     <div class="note">${list.length} flight${list.length>1?"s":""} shown. The shaded band is the usual range (mean ± 2σ of the previous ${TREND_WINDOW} flights). Circled points are outside it: amber = note, red = check (beyond ± 3σ).
     ${list.length<TREND_MIN+1?` Flags start once ${TREND_MIN+1} flights are shown.`:""}</div></div>
     <div class="card s-teal">${METRICS.map(([key,label])=>chartBlock(label,"t-"+key)+`<div id="tc-${key}"></div>`).join("")}
-    <div class="note">X axis: the ECU's run count, so gaps show flights that were not downloaded. Ground runs (no time at flight throttle) appear in the start charts only. Tap a point for its details.</div></div>
+    <div class="note">X axis: the ECU's run count, so gaps show flights that were not downloaded. Ground runs (no time at flight throttle) appear in the start charts only. Tap a point to pick it; tap a circled point for its card./div></div>
     <div class="card"><div class="btns"><button class="btn primary" onclick="exportTrends()">Trends workbook, all models (Excel)</button></div>
     <div class="note">A sheet per model with every flight's measures, the usual range and the flags, and Excel charts.</div></div>`;
 }
@@ -807,8 +807,8 @@ function trendsView(){
 function trendCard(key,pts){
   document.querySelectorAll("[id^=tc-]").forEach(e=>{e.innerHTML="";});
   const el=$("#tc-"+key), p=pts.find(p=>p.f.key===trendPick.fk), m=METRICS.find(m=>m[0]===key);
-  if(!el||!p||!m)return;
-  const [,label,unit,dp]=m, lvl=p.flag?p.level:"";
+  if(!el||!p||!m||!p.flag)return;   // in range: the chart's readout already says run and value
+  const [,label,unit,dp]=m, lvl=p.level;
   el.innerHTML=`<div class="tcard ${lvl==="check"?"chk":lvl==="note"?"note":""}" style="--hc:${heliColour(p.f.serial)}">
     <div><b>${lvl==="check"?"⚠ Check before the next flight":lvl==="note"?"Note: outside the usual range":"Within the usual range"}</b></div>
     <div>${esc(label)}: <b>${fmtV(p.v,dp,unit)}</b>${p.lo!=null?` · usual ${dp?Math.max(0,p.lo).toFixed(dp):Math.round(Math.max(0,p.lo)).toLocaleString()}–${fmtV(p.hi,dp,unit)}`:" · no usual range yet"}</div>
@@ -1809,7 +1809,7 @@ trends:`
 ${H("Reading a chart",`<ul>
 <li>Each <b>dot</b> is one flight. Along the bottom is the ECU's run number, so a gap means flights that weren't downloaded.</li>
 <li>The <b>shaded band</b> is the <b>usual range</b>: the average of that model's previous 10 flights, plus or minus two standard deviations (about 95 % of normal flights fall inside it).</li>
-<li>Tap a dot: it turns into a <b>big dot</b> with a dashed line, and the card under the chart shows that flight.</li>
+<li>Tap a dot: it turns into a <b>big dot</b> with a dashed line, and the run and value show above the chart. Tap a <b>circled</b> (flagged) dot and a card opens under the chart with the usual range, <b>Open flight</b> and <b>Seen it</b>.</li>
 <li>A <b>circled dot</b> is outside the band: a <b>trend flag</b>. <b>Amber</b> = a note (outside 2σ); <b>red</b> = check before the next flight (outside 3σ, which normal flights almost never reach). One amber flag can just be an unusual day (a cold first start, hot weather, a different fuel batch); the same figure drifting for several flights, or any red one, is the thing to act on.</li>
 <li>The band only appears once a model has 5 earlier flights, so flags start from the 6th flight shown.</li>
 <li><b>Tap a dot</b> for a card under the chart: the value, the usual range, the run and date, <b>Open flight</b>, and for a flag <b>Seen it</b> (clears the warning strip on the Fleet page).</li></ul>`)}
