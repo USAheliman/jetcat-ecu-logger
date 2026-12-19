@@ -146,6 +146,11 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .fstrip{margin:8px 0 0;padding:7px 9px;border-radius:9px;font-size:12.5px;line-height:1.3;cursor:pointer;color:#fff}
 .fstrip.chk{background:var(--bad)} .fstrip.note{background:var(--warn)}
 .fstrip span{opacity:.85;white-space:nowrap} .fstrip.big{font-size:15px;padding:10px 12px}
+/* Flashes until "Seen it" (red faster than amber); still for anyone who has reduced motion on. */
+@keyframes fflash{50%{filter:brightness(1.35);box-shadow:0 0 0 3px color-mix(in srgb,currentColor 0%,transparent),0 0 14px var(--glow)}}
+.fstrip.flash{animation:fflash 1.6s ease-in-out infinite}.fstrip.flash.chk{animation-duration:.9s}
+.fstrip.chk{--glow:var(--bad)}.fstrip.note{--glow:var(--warn)}
+@media (prefers-reduced-motion:reduce){.fstrip.flash{animation:none}}
 .tcard{margin:6px 0 14px;padding:9px 11px;border-radius:10px;border-left:4px solid var(--hc,var(--accent));background:var(--bg);font-size:14px}
 .tcard.chk{border-left-color:var(--bad)} .tcard.note{border-left-color:var(--warn)}
 .fbox{margin:10px 0 4px}.fbox .fl{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
@@ -337,7 +342,7 @@ function flagStrip(s,last,flags,big){
   const open=flags.filter(x=>!isSeen(last.key,x.key));
   if(!open.length)return "";
   const x=open[0], chk=x.level==="check";
-  return `<div class="fstrip ${chk?"chk":"note"}${big?" big":""}" onclick="event.stopPropagation();showTrend('${esc(s)}','${x.key}','${esc(last.key)}')">
+  return `<div class="fstrip flash ${chk?"chk":"note"}${big?" big":""}" onclick="event.stopPropagation();showTrend('${esc(s)}','${x.key}','${esc(last.key)}')">
     <b>${chk?"⚠ Check":"Note"}:</b> ${esc(flagText(x,true))}${open.length>1?` <span>+${open.length-1} more</span>`:""}</div>`;
 }
 // Flag pills in the flight list: tapping one opens the trend chart first (Open flight is on its card).
@@ -697,7 +702,7 @@ async function showFlight(key){
   <div class="card heli" style="--hc:${heliColour(f.serial)}">
     <div class="row"><h2>${esc(heliName(f.serial))} · run ${f.runs_ok}</h2><span class="sub">ECU ${esc(f.serial)}</span></div>
     <div class="sub">${esc(whenText(f))}${f.time_source==="back_calculated"?"":" · times not available for this download"}</div>
-    ${flags.map(x=>`<div class="fstrip big ${x.level==="check"?"chk":"note"}" onclick="showTrend('${esc(f.serial)}','${x.key}','${esc(f.key)}')">
+    ${flags.map(x=>`<div class="fstrip big ${isSeen(f.key,x.key)?"":"flash "}${x.level==="check"?"chk":"note"}" onclick="showTrend('${esc(f.serial)}','${x.key}','${esc(f.key)}')">
       <b>${x.level==="check"?"⚠ Check before the next flight":"Note: outside the usual range"}</b><br>${esc(flagText(x,false))} <span>· Trend ›</span></div>`).join("")}
     <div class="grid">
       <div class="kv"><div class="k">Run time</div><div class="v">${mmss(runSecs(f))}</div></div>
@@ -1716,7 +1721,7 @@ ${H("The hours bar under each photo",`<ul>
 ${H("Warning strip",`<p>A coloured strip under the bar means a figure from that model's <b>latest flight</b> was outside its usual range, for example <b>"Start time 60 s (usual 38–58 s)"</b>.</p><ul>
 <li><b>Red "⚠ Check"</b> - well outside the usual range (beyond 3σ): look at it before the next flight.</li>
 <li><b>Amber "Note"</b> - just outside the usual range (beyond 2σ): often an unusual day (a cold first start, hot weather), worth a glance.</li>
-<li><b>Tap the strip</b> to open that model's Trends at the chart concerned, with the flight picked. Tap <b>Seen it</b> there and the strip goes away; the flag stays on the chart and in the flight list.</li>
+<li>The strip <b>flashes</b> (red faster than amber) until you've seen it. <b>Tap the strip</b> to open that model's Trends at the chart concerned, with the flight picked. Tap <b>Seen it</b> there and the strip goes away; the flag stays on the chart and in the flight list.</li>
 <li>"+1 more" means more than one figure was flagged; the worst is shown first.</li></ul>
 <p>It is a prompt to look closer, not proof of a fault. See <a onclick="openHelp('trends')">Trends</a> for how the usual range works.</p>`)}
 ${H("Tap a tile",`<p>Tapping a tile opens the <a onclick="openHelp('model')">model page</a> with the rest of the details.</p>`)}`,
