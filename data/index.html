@@ -727,7 +727,8 @@ function trendsView(){
   const g=bySerial(), serials=Object.keys(g);
   if(!serials.length) return `<div class="card empty">No flights yet.</div>`;
   if(flt.heli!=="all"&&g[flt.heli]) trendSerial=flt.heli;
-  if(!trendSerial||!g[trendSerial]) trendSerial=serials[0];
+  // First visit: the model with the most flights (it has the most to show).
+  if(!trendSerial||!g[trendSerial]) trendSerial=serials.slice().sort((a,b)=>g[b].length-g[a].length)[0];
   const list=trendList();
   const pickSel=`<label for="ts">Model</label>
     <select id="ts" onchange="trendSerial=this.value;if(flt.heli!=='all'){flt.heli=this.value;saveFilter();}render()">${serials.map(s=>`<option value="${esc(s)}"${s===trendSerial?" selected":""}>${esc(heliName(s))}</option>`).join("")}</select>
