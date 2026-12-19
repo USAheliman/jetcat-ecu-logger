@@ -1067,9 +1067,16 @@ function consoleView(){
 function showConsole(jump){
   const pre=$("#con"); if(!pre)return;
   const atEnd=jump||pre.scrollTop+pre.clientHeight>=pre.scrollHeight-20;
+  if(jump){   // size the log so the command box sits just above the tab bar, whatever the header height
+    window.scrollTo(0,0);
+    const nav=document.querySelector("nav"), row=pre.nextElementSibling;
+    const avail=innerHeight-pre.getBoundingClientRect().top-(nav?nav.offsetHeight:0)-(row?row.offsetHeight:0)-40;
+    pre.style.height=Math.max(140,avail)+"px";
+  }
   pre.textContent=conText;
   if(atEnd)pre.scrollTop=pre.scrollHeight;
 }
+addEventListener("resize",()=>{if(tab==="console")showConsole(true);});
 async function pollConsole(){
   if(conBusy)return; conBusy=true;
   try{
