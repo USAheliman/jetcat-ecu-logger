@@ -146,7 +146,7 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .fstrip{margin:8px 0 0;padding:7px 9px;border-radius:9px;font-size:12.5px;line-height:1.3;cursor:pointer;color:#fff}
 .fstrip.chk{background:#dc2626;color:#fff} .fstrip.note{background:#fde047;color:#b91c1c;font-weight:600}
 .fstrip span{opacity:.85;white-space:nowrap} .fstrip.big{font-size:15px;padding:10px 12px}
-/* Flashes until "Seen it" (red faster than amber); still for anyone who has reduced motion on. */
+/* Flashes until "Seen it" (red faster than amber): the fill and a ring pulse, so the writing stays readable. */
 @keyframes fflash{0%,100%{box-shadow:0 0 0 0 var(--glow)}50%{box-shadow:0 0 0 5px var(--glow);background:var(--alt)}}
 .fstrip.flash{animation:fflash 1.6s ease-in-out infinite}.fstrip.flash.chk{animation-duration:.9s}
 .fstrip.chk{--glow:#f87171;--alt:#991b1b}.fstrip.note{--glow:#dc2626;--alt:#fef9c3}
