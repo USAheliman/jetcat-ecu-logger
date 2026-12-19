@@ -75,7 +75,7 @@ static void showDownload() { leds.set(pwrLed(), LedMode::On, LedMode::SlowFlash)
 // Trend flag on the flight just saved (same rule as the phone app's Trends): 0 none, 1 note
 // (outside mean ± 2σ of this model's previous 10 flights), 2 check (outside ± 3σ). Shown on the
 // LEDs from the save until the logger sleeps or an ECU is plugged in again:
-//   note  = green steady with a short yellow blink;  check = red and green alternating.
+//   note  = green steady with a double yellow blink;  check = red and green alternating.
 int g_trendLevel = 0;
 String g_trendText;          // e.g. "note: start_s 60 (usual 38-58)"
 static bool trendTest = false;   // console "trend test" - lights only
