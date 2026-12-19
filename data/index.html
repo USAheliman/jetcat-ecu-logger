@@ -104,6 +104,8 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .led.r{background:#ef4444;color:#ef4444}.led.y{background:#facc15;color:#facc15}.led.g{background:#22c55e;color:#22c55e}
 .led.fl{animation:ledf 1s steps(1) infinite}.led.ff{animation:ledf .25s steps(1) infinite}
 @keyframes ledf{50%{opacity:.15}}
+.led.bl{animation:ledb 1.5s steps(1) infinite}@keyframes ledb{0%{opacity:1}10%{opacity:.15}}
+.led.a1{animation:ledf .8s steps(1) infinite}.led.a2{animation:ledf .8s steps(1) infinite -.4s}
 .helplink{display:block;margin:6px auto 14px;border:0;background:none;color:var(--ink2);font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer}
 .note{font-size:12.5px;color:var(--ink2);margin-top:8px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px}
@@ -142,11 +144,11 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .tile .bar{height:6px;margin:5px 0 0;border-radius:3px;overflow:hidden;background:color-mix(in srgb,var(--ink2) 22%,transparent)}
 .tile .bar div{height:100%;background:var(--svc,var(--good))}
 .tile .pill{font-size:11px;padding:1px 7px;margin:5px 4px 0 0}
-/* Flag strip across a Fleet tile / model card: red = check before the next flight, amber = note. */
+/* Flag strip across a Fleet tile / model card: red = check before the next flight, yellow = note. */
 .fstrip{margin:8px 0 0;padding:7px 9px;border-radius:9px;font-size:12.5px;line-height:1.3;cursor:pointer;color:#fff}
 .fstrip.chk{background:#dc2626;color:#fff} .fstrip.note{background:#fde047;color:#b91c1c;font-weight:600}
 .fstrip span{opacity:.85;white-space:nowrap} .fstrip.big{font-size:15px;padding:10px 12px}
-/* Flashes until "Seen it" (red faster than amber): the fill and a ring pulse, so the writing stays readable. */
+/* Flashes until "Seen it" (red faster than yellow): the fill and a ring pulse, so the writing stays readable. */
 @keyframes fflash{0%,100%{box-shadow:0 0 0 0 var(--glow)}50%{box-shadow:0 0 0 5px var(--glow);background:var(--alt)}}
 .fstrip.flash{animation:fflash 1.6s ease-in-out infinite}.fstrip.flash.chk{animation-duration:.9s}
 .fstrip.chk{--glow:#f87171;--alt:#991b1b}.fstrip.note{--glow:#dc2626;--alt:#fef9c3}
@@ -1729,7 +1731,7 @@ ${H("The hours bar under each photo",`<ul>
 ${H("Warning strip",`<p>A coloured strip under the bar means a figure from that model's <b>latest flight</b> was outside its usual range, for example <b>"Start time 60 s (usual 38–58 s)"</b>.</p><ul>
 <li><b>Red "⚠ Check"</b> - well outside the usual range (beyond 3σ): look at it before the next flight.</li>
 <li><b>Amber "Note"</b> - just outside the usual range (beyond 2σ): often an unusual day (a cold first start, hot weather), worth a glance.</li>
-<li>The strip <b>flashes</b> (red faster than amber) until you've seen it. <b>Tap the strip</b> to open that model's Trends at the chart concerned, with the flight picked. Tap <b>Seen it</b> there and the strip goes away; the flag stays on the chart and in the flight list. <b>Not seen (undo)</b> on the same card brings it back.</li>
+<li>The strip <b>flashes</b> (red faster than yellow) until you've seen it. <b>Tap the strip</b> to open that model's Trends at the chart concerned, with the flight picked. Tap <b>Seen it</b> there and the strip goes away; the flag stays on the chart and in the flight list. <b>Not seen (undo)</b> on the same card brings it back.</li>
 <li>"+1 more" means more than one figure was flagged; the worst is shown first.</li></ul>
 <p>It is a prompt to look closer, not proof of a fault. See <a onclick="openHelp('trends')">Trends</a> for how the usual range works.</p>`)}
 ${H("Tap a tile",`<p>Tapping a tile opens the <a onclick="openHelp('model')">model page</a> with the rest of the details.</p>`)}`,
@@ -1742,7 +1744,7 @@ ${H("What's on it",`<ul>
 <li><b>Engine total</b> - the ECU's total run time for this turbine.</li>
 <li><b>Starts OK / failed</b> - the ECU's own counts of successful runs and failed starts. A rising failed count is worth investigating (glow plug, gas, fuel).</li>
 <li><b>Since last service</b> - hours since the service you entered, the bar against the interval, and when the service was done. "Set service hours ›" takes you to Settings if nothing is entered yet.</li>
-<li><b>Warning strip</b> - a figure from the latest flight outside the usual range (red = check, amber = note). Tap it for the trend chart.</li>
+<li><b>Warning strip</b> - a figure from the latest flight outside the usual range (red = check, yellow = note). Tap it for the trend chart.</li>
 <li><b>Amber "flights not captured"</b> - the ECU counts every successful run. If the counts jump (say from run 560 to 563), the runs in between were flown but never downloaded, so they're missing from the trends.</li>
 <li><b>"N stored"</b> - how many of this model's flights the logger holds.</li></ul>`)}
 ${H("Buttons",`<ul>
@@ -1789,7 +1791,7 @@ ${H("The figures",`<ul>
 <li><b>Failsafes</b> - how many times, and for how long in total, the ECU was in failsafe.</li>
 <li><b>Engine total</b> and <b>Starts OK / failed</b> - the ECU's lifetime counters at the time of this flight.</li></ul>
 <p>"Shutdown reason and failsafes are only shown when…" appears when the ECU had been switched off and on before the logger was plugged in. The ECU clears those two at power-up, so plug the logger in <b>before</b> switching the model off to keep them.</p>
-<p>A <b>coloured banner</b> at the top shows each figure outside this model's usual range: <b>red "Check before the next flight"</b> or <b>amber "Note"</b>. Tap it to open the trend chart for that figure (see <a onclick="openHelp('trends')">Trends</a>).</p>`)}
+<p>A <b>coloured banner</b> at the top shows each figure outside this model's usual range: <b>red "Check before the next flight"</b> or <b>yellow "Note"</b>. Tap it to open the trend chart for that figure (see <a onclick="openHelp('trends')">Trends</a>).</p>`)}
 ${H("The charts",`<ul>
 <li><b>Throttle position</b> - the throttle the ECU received from your transmitter, 0-100 %.</li>
 <li><b>RPM and set RPM</b> - the turbine speed (solid) and the speed the ECU was aiming for (dashed grey). A gap between them shows the turbine lagging behind the throttle.</li>
@@ -1904,7 +1906,10 @@ ${H("The lights",`<table class="leds">
 <tr><td><span class="led y"></span></td><td><b>Yellow steady</b></td><td>Talking to the ECU.</td></tr>
 <tr><td><span class="led g fl"></span></td><td><b>Green slow flash</b> (with yellow)</td><td>Copying the flight from the ECU. Leave it plugged in.</td></tr>
 <tr><td><span class="led g"></span></td><td><b>Green steady</b> (with yellow)</td><td>Flight saved. You can unplug it.</td></tr>
-<tr><td><span class="led r ff"></span><span class="led y ff"></span><span class="led g ff"></span></td><td><b>All three flashing fast</b></td><td>Something went wrong. Unplug, plug in again; if it repeats, look at the Console.</td></tr></table>`)}
+<tr><td><span class="led y bl"></span><span class="led g"></span></td><td><b>Green steady, yellow short blink</b></td><td>Flight saved, with a <b>Note</b>: a figure is outside its usual range (2σ). Look at it on the phone when you can.</td></tr>
+<tr><td><span class="led r a1"></span><span class="led g a2"></span></td><td><b>Red and green flashing in turn</b></td><td>Flight saved, with a <b>Check</b>: a figure is well outside its usual range (3σ). Look at it on the phone before the next flight.</td></tr>
+<tr><td><span class="led r ff"></span><span class="led y ff"></span><span class="led g ff"></span></td><td><b>All three flashing fast</b></td><td>Something went wrong. Unplug, plug in again; if it repeats, look at the Console.</td></tr></table>
+<p>The Note and Check lights stay on after you unplug, until the logger goes to sleep or is plugged into an ECU again. The logger works them out from the flights it holds for that model, so with only a few flights on it, it may show fewer than the app.</p>`)}
 ${H("Battery level and charging",`<p>When you press the button, one light shows the battery level for 3 seconds: <b>green</b> above about 70 %, <b>yellow</b> 30-70 %, <b>red</b> below 30 %.</p>
 <p>While <b>charging</b>, that light flashes slowly. When the battery is <b>full</b>, green stays on. Settings › Logger also shows the battery voltage and percentage.</p>
 <p>If the battery gets very low, the logger turns its radios off and sleeps to protect the battery (never in the middle of a download).</p>`)}`,
