@@ -3,8 +3,7 @@
 
     <!-- OneDrive upload and update downloads; all logger traffic goes over Bluetooth. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- One-tap app updates (Android asks the user once to allow it). -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- REQUEST_INSTALL_PACKAGES (self-update) is in src/github only: not in the Google Play build. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"

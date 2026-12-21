@@ -2,7 +2,7 @@
 //
 // The Bluetooth reply framing, packet by packet, including the shapes a
 // real link produced (apps 5.204, 20 Oct 2026). Run with
-//   JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest
+//   JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testGithubDebugUnitTest
 package com.usaheliman.jetcatlogger
 
 import org.junit.Assert.assertEquals

@@ -5,12 +5,12 @@ plugins {
 
 android {
     namespace = "com.usaheliman.jetcatlogger"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.usaheliman.jetcatlogger"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36   // Google Play: new apps and updates must target Android 16 (API 36)
         // Version: "dev-<commit>" for every build, except a release made by the GitHub
         // "Release" action, which passes the number Mehul types in (-PappVersion=1.0.0).
         // versionCode = minutes since 1 Jan 2026, so every build installs over an older one
@@ -42,6 +42,25 @@ android {
         debug { if (signingStore != null) signingConfig = signingConfigs.getByName("jetcat") }
         release { isMinifyEnabled = false; if (signingStore != null) signingConfig = signingConfigs.getByName("jetcat") }
     }
+    // Two ways the app reaches phones:
+    //   github - signed APK on the GitHub releases page; the app updates itself from there
+    //            (package com.usaheliman.jetcatlogger, as installed so far)
+    //   play   - Google Play (package com.jettracerc.app, fixed for ever once uploaded); Play
+    //            does the app updates, so no self-update and no "install other apps" permission.
+    //            Logger firmware updates over Bluetooth are the same in both.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            applicationId = "com.usaheliman.jetcatlogger"
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+        }
+        create("play") {
+            dimension = "store"
+            applicationId = "com.jettracerc.app"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+        }
+    }
     buildFeatures { buildConfig = true }
     // The pages are the logger's own: data/index.html at the top of the repo.
     sourceSets["main"].assets.srcDirs("../../../data")
@@ -50,6 +69,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+}
+
+// The demo ("Try the demo" on the home screen): the website demo's shim and real flights,
+// copied from the repo's demo/ folder into the app's assets as demo/shim.js and demo/data.json.
+// Only these two files: demo/ also holds the brochure PDFs and the site builder.
+abstract class DemoAssets : DefaultTask() {
+    @get:InputFiles abstract val sources: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @TaskAction fun copy() {
+        val d = outputDir.get().asFile.resolve("demo")
+        d.deleteRecursively(); d.mkdirs()
+        sources.files.forEach { it.copyTo(d.resolve(it.name), overwrite = true) }
+    }
+}
+val demoAssets = tasks.register<DemoAssets>("demoAssets") {
+    sources.from("../../../demo/shim.js", "../../../demo/data.json")
+}
+androidComponents {
+    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(demoAssets, DemoAssets::outputDir) }
 }
 
 dependencies {
