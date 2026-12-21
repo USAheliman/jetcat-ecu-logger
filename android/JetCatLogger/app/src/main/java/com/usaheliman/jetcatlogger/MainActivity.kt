@@ -668,6 +668,8 @@ class MainActivity : AppCompatActivity() {
         }
         @JavascriptInterface fun home() = runOnUiThread { showHome() }
         @JavascriptInterface fun appVersion(): String = updates.versionName()
+        /** "play" in the Google Play build (Play updates the app), else "github". */
+        @JavascriptInterface fun appStore(): String = if (BuildConfig.SELF_UPDATE) "github" else "play"
         @JavascriptInterface fun checkAppUpdate() = runOnUiThread { updates.checkApp(true) }
         @JavascriptInterface fun firmwareReleases() = updates.firmwareList()
         @JavascriptInterface fun installFirmware(tag: String, board: String) {

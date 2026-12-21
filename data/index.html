@@ -880,7 +880,13 @@ function updatesCard(s){
     fw=`<div class="note">Connect to the logger to update its firmware from here.</div>`;
   }
   return `<div class="card s-green"><h2>Updates</h2><div class="sub">App version <b>${esc(appV)}</b>.</div>
-    ${(window.__jclApp&&window.__jclApp.appStore)?'<div class="note">App updates come through the App Store.</div>':'<div class="btns"><button class="btn" onclick="AndroidApp.checkAppUpdate()">Check for app update</button></div>'}${fw}</div>`;
+    ${(window.__jclApp&&window.__jclApp.appStore)?'<div class="note">App updates come through the App Store.</div>'
+      :playBuild()?'<div class="note">App updates come through Google Play.</div><div class="btns"><button class="btn" onclick="AndroidApp.checkAppUpdate()">Open in Google Play</button></div>'
+      :'<div class="btns"><button class="btn" onclick="AndroidApp.checkAppUpdate()">Check for app update</button></div>'}${fw}</div>`;
+}
+// Android app from Google Play (Play updates it), not the GitHub APK that updates itself.
+function playBuild(){
+  try{return typeof AndroidApp.appStore==="function"&&AndroidApp.appStore()==="play";}catch(e){return false;}
 }
 function installFw(tag,ver){
   const s=status||{};
@@ -1749,6 +1755,7 @@ ${H("Updating the app",`<ul>
 <li>The app checks for a new version each time it starts, and offers it with a short list of what's new. Tap <b>Update</b>.</li>
 <li>You can also check yourself in Settings › Updates.</li>
 <li>On Samsung phones with <b>Auto Blocker</b> switched on, Android blocks the install: switch Auto Blocker off (Settings › Security and privacy › Auto Blocker), install, then switch it back on.</li>
+<li><b>Android app from Google Play:</b> Google Play updates the app, like any other app. Settings › Updates › <b>Open in Google Play</b> takes you to its page.</li>
 <li><b>iPhone (test version):</b> the app can't update itself. It tells you when a new version is out; install it from your computer with Sideloadly, as the first time. With a free Apple ID the app also stops opening after 7 days until you install it again the same way. Your flights stay on the phone.</li></ul>`)}
 ${H("Updating the logger",`<ol class="steps">
 <li>Connect to the logger over Bluetooth.</li>

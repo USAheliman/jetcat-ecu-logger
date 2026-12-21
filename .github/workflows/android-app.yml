@@ -41,19 +41,25 @@ jobs:
           if [ "${{ steps.key.outputs.signed }}" = "true" ]; then
             EXTRA="$EXTRA -PsigningStore=$RUNNER_TEMP/release.p12 -PsigningPassword=$KS_PW"
           fi
-          gradle --no-daemon $EXTRA -PgitSha=${GITHUB_SHA::7} assembleDebug testDebugUnitTest
-          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/JetTraceRC.apk"
+          # github = the APK that updates itself; play = the Google Play bundle (.aab, release build)
+          TASKS="assembleGithubDebug testGithubDebugUnitTest"
+          if [ "${{ steps.key.outputs.signed }}" = "true" ]; then TASKS="$TASKS bundlePlayRelease"; fi
+          gradle --no-daemon $EXTRA -PgitSha=${GITHUB_SHA::7} $TASKS
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk "$GITHUB_WORKSPACE/JetTraceRC.apk"
+          if [ -f app/build/outputs/bundle/playRelease/app-play-release.aab ]; then
+            cp app/build/outputs/bundle/playRelease/app-play-release.aab "$GITHUB_WORKSPACE/JetTraceRC-GooglePlay.aab"
+          fi
       - uses: actions/upload-artifact@v4
         if: steps.key.outputs.signed == 'true'
-        with: { name: JetTraceRC-apk, path: JetTraceRC.apk }
+        with: { name: JetTraceRC-apk, path: "JetTraceRC.apk\nJetTraceRC-GooglePlay.aab" }
       - name: Publish to the app-latest pre-release
         if: steps.key.outputs.signed == 'true'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           NOTES="Dev build ${GITHUB_SHA::7}, $(date -u '+%d %b %Y %H:%M') UTC. For testing; not offered by the app's update check."
           if gh release view app-latest >/dev/null 2>&1; then
-            gh release upload app-latest JetTraceRC.apk --clobber
+            gh release upload app-latest JetTraceRC.apk JetTraceRC-GooglePlay.aab --clobber
             gh release edit app-latest --notes "$NOTES" --prerelease
           else
-            gh release create app-latest JetTraceRC.apk --title "JetTrace RC app (dev build)" --notes "$NOTES" --prerelease
+            gh release create app-latest JetTraceRC.apk JetTraceRC-GooglePlay.aab --title "JetTrace RC app (dev build)" --notes "$NOTES" --prerelease
           fi

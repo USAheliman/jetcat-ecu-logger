@@ -120,6 +120,11 @@ class Updates(
 
     /** manual = from the Settings button: says so when there is nothing newer, and ignores "Later". */
     fun checkApp(manual: Boolean) {
+        // Google Play build: Play updates the app. No GitHub check; the button opens the Play page.
+        if (!BuildConfig.SELF_UPDATE) {
+            if (manual) openPlayPage()
+            return
+        }
         if (!manual && System.currentTimeMillis() - lastAutoCheck < 3_600_000) return
         lastAutoCheck = System.currentTimeMillis()
         Thread {
@@ -147,6 +152,20 @@ class Updates(
                 if (manual) act.runOnUiThread { toast("Could not check for updates: ${e.message}") }
             }
         }.start()
+    }
+
+    /** Google Play build: the app's page in the Play Store app (or in the browser without it). */
+    private fun openPlayPage() {
+        val id = act.packageName
+        try {
+            act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$id"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            runCatching {
+                act.startActivity(Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=$id")))
+            }.onFailure { toast("App updates come from Google Play.") }
+        }
     }
 
     /** The app file in a release: the new name, or the old one (releases before the rename). */
