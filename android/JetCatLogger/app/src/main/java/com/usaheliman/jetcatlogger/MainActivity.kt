@@ -74,6 +74,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var backups: Backups
     private lateinit var root: FrameLayout
     private var webView: WebView? = null
+    /** The demo is open: the website's demo page with real BO105 and Alouette flights, no logger. */
+    private var demoMode = false
     private var statusText: TextView? = null
     private var listAdapter: LoggerAdapter? = null
     private var driveText: TextView? = null
@@ -150,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         when (s) {
             is LoggerBle.State.Ready -> {
                 statusText?.text = "Connected to ${s.name}"
+                if (demoMode) closeWeb()
                 showWeb()
                 syncInBackground()
             }
@@ -158,11 +161,11 @@ class MainActivity : AppCompatActivity() {
             is LoggerBle.State.Scanning -> statusText?.text = "Looking for loggers… press the logger's button or plug it into an ECU to wake it."
             is LoggerBle.State.Failed -> {
                 statusText?.text = s.msg
-                if (webView != null) toast("Logger disconnected - showing the flights on this phone")
+                if (webView != null && !demoMode) toast("Logger disconnected - showing the flights on this phone")
             }
             is LoggerBle.State.Idle -> {
-                if (webView != null) toast("Logger disconnected - showing the flights on this phone")
-                else startScanIfPermitted()
+                if (webView != null && !demoMode) toast("Logger disconnected - showing the flights on this phone")
+                else if (webView == null) startScanIfPermitted()
             }
         }
     }
@@ -191,9 +194,14 @@ class MainActivity : AppCompatActivity() {
     // ── Home screen (native) ────────────────────────────────────────
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun showHome() {
+    private fun closeWeb() {
         webView?.let { root.removeView(it); it.destroy() }
         webView = null
+        demoMode = false
+    }
+
+    private fun showHome() {
+        closeWeb()
         root.removeAllViews()
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -211,6 +219,11 @@ class MainActivity : AppCompatActivity() {
         col.addView(Button(this).apply {
             text = "View flights on this phone (${store.count()})"
             setOnClickListener { showWeb() }
+        })
+        col.addView(Button(this).apply {
+            text = "Try the demo: real flights, no logger needed"
+            isAllCaps = false
+            setOnClickListener { showWeb(demo = true) }
         })
         col.addView(TextView(this).apply { text = "OneDrive"; textSize = 13f; alpha = 0.7f; setPadding(0, dp(16), 0, 0) })
         driveText = TextView(this).apply { textSize = 14f; setPadding(0, dp(4), 0, dp(4)) }
@@ -265,17 +278,26 @@ class MainActivity : AppCompatActivity() {
 
     // ── Web pages ───────────────────────────────────────────────────
     @SuppressLint("SetJavaScriptEnabled")
-    private fun showWeb() {
+    private fun showWeb(demo: Boolean = false) {
         if (webView != null) return
         ble.stopScan()
         root.removeAllViews()
         val w = WebView(this)
         webView = w
+        demoMode = demo
         w.settings.javaScriptEnabled = true
         w.settings.domStorageEnabled = true
         w.settings.cacheMode = WebSettings.LOAD_NO_CACHE
-        w.addJavascriptInterface(Bridge(), "AndroidBle")
-        w.addJavascriptInterface(AppBridge(), "AndroidApp")
+        if (demo) {
+            // The demo page's own shim (demo/shim.js) answers every /api/ request from its
+            // data.json, exactly as on the website and in the iPhone app. No Bluetooth bridge and
+            // no app bridge, so nothing reaches the logger or the flights on this phone; only
+            // "Exit demo" comes back to the app.
+            w.addJavascriptInterface(DemoBridge(), "AndroidDemo")
+        } else {
+            w.addJavascriptInterface(Bridge(), "AndroidBle")
+            w.addJavascriptInterface(AppBridge(), "AndroidApp")
+        }
         // alert()/confirm() show nothing in a WebView without a WebChromeClient.
         w.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(v: WebView?, cb: ValueCallback<Array<Uri>>?, params: FileChooserParams?): Boolean {
@@ -297,12 +319,14 @@ class MainActivity : AppCompatActivity() {
         w.webViewClient = object : WebViewClient() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 webView = null
-                root.post { runCatching { root.removeView(view); view.destroy() }; showWeb() }
+                val wasDemo = demoMode
+                root.post { runCatching { root.removeView(view); view.destroy() }; showWeb(wasDemo) }
                 return true
             }
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
                 if (req.url.host != Uri.parse(ORIGIN).host) return null
                 val path = req.url.path ?: "/"
+                if (demoMode) return demoAsset(path)
                 if (path == "/" || path == "/index.html") {
                     val html = assets.open("index.html").use { it.readBytes() }
                     return WebResourceResponse("text/html", "utf-8", 200, "OK",
@@ -316,8 +340,33 @@ class MainActivity : AppCompatActivity() {
             }
         }
         root.addView(w)
+        if (demo) { w.loadUrl("$ORIGIN/demo/"); return }
         w.loadUrl("$ORIGIN/")
         w.postDelayed({ maybeRemind() }, 2500)
+    }
+
+    /** The demo page, built like demo/build.py does for the website: the logger's page with
+     *  demo/shim.js loaded first; and its data.json. Both come from the app's assets. */
+    private fun demoAsset(path: String): WebResourceResponse {
+        fun asset(name: String) = assets.open(name).use { it.readBytes() }
+        return when (path) {
+            "/demo", "/demo/", "/demo/index.html" -> {
+                var page = String(asset("index.html"), Charsets.UTF_8)
+                val shim = String(asset("demo/shim.js"), Charsets.UTF_8)
+                val i = page.indexOf("<script>")
+                page = page.substring(0, i) + "<script>\n" + shim + "\n</script>\n" + page.substring(i)
+                page = page.replaceFirst("<title>", "<title>Demo · ")
+                WebResourceResponse("text/html", "utf-8", 200, "OK",
+                    mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(page.toByteArray()))
+            }
+            "/demo/data.json" -> WebResourceResponse("application/json", "utf-8", 200, "OK",
+                mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(asset("demo/data.json")))
+            else -> WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        }
+    }
+
+    inner class DemoBridge {
+        @JavascriptInterface fun exit() = runOnUiThread { showHome() }
     }
 
     private fun resolveJs(id: Int, code: Int, type: String, body: ByteArray) = runOnUiThread {

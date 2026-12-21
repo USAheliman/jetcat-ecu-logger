@@ -71,6 +71,25 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
+// The demo ("Try the demo" on the home screen): the website demo's shim and real flights,
+// copied from the repo's demo/ folder into the app's assets as demo/shim.js and demo/data.json.
+// Only these two files: demo/ also holds the brochure PDFs and the site builder.
+abstract class DemoAssets : DefaultTask() {
+    @get:InputFiles abstract val sources: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @TaskAction fun copy() {
+        val d = outputDir.get().asFile.resolve("demo")
+        d.deleteRecursively(); d.mkdirs()
+        sources.files.forEach { it.copyTo(d.resolve(it.name), overwrite = true) }
+    }
+}
+val demoAssets = tasks.register<DemoAssets>("demoAssets") {
+    sources.from("../../../demo/shim.js", "../../../demo/data.json")
+}
+androidComponents {
+    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(demoAssets, DemoAssets::outputDir) }
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")

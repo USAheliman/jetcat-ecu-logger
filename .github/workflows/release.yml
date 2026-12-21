@@ -93,7 +93,7 @@ jobs:
           PREV=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
           echo "Last release: ${PREV:-none}"
           if [ -n "$PREV" ] && git rev-parse -q --verify "refs/tags/$PREV" >/dev/null \
-             && git diff --quiet "$PREV" HEAD -- android data \
+             && git diff --quiet "$PREV" HEAD -- android data demo/shim.js demo/data.json \
              && gh release download "$PREV" -p JetCatLogger.apk -p release.json -D "$RUNNER_TEMP/prev"; then
             echo "App unchanged since $PREV: carrying its APK over"
             echo "APP_CHANGED=no" >> "$GITHUB_ENV"

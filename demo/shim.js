@@ -51,12 +51,13 @@ window.JCL_DEMO=true;
     const b=document.createElement("div");
     b.style.cssText="background:#f59e0b;color:#111;font:600 13px/1.35 system-ui,sans-serif;padding:7px 12px;text-align:center";
     b.innerHTML="Demo · real flights from a BO105 and an Alouette, read off a JetTrace Logger. Anything you change is forgotten when you reload.";
-    // Inside the iPhone app (its demo button): a way back to the app's home screen.
+    // Inside the iPhone or Android app (their demo button): a way back to the app's home screen.
     const app=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.app;
-    if(app){
+    const droid=window.AndroidDemo;
+    if(app||droid){
       const x=document.createElement("a");
       x.href="#"; x.textContent="Exit demo"; x.style.cssText="margin-left:8px;color:#111;font-weight:700;text-decoration:underline";
-      x.onclick=e=>{e.preventDefault();app.postMessage({fn:"home",args:[]});};
+      x.onclick=e=>{e.preventDefault();if(app)app.postMessage({fn:"home",args:[]});else droid.exit();};
       b.appendChild(x);
     }
     document.body.insertBefore(b,document.body.firstChild);
