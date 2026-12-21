@@ -87,16 +87,22 @@ final class AppModel: NSObject, ObservableObject {
     func bleStateChanged(_ s: LoggerBle.State) {
         switch s {
         case .ready:
-            if showingWeb && !demo { syncInBackground(); return }   // back after a reconnect
+            if showingWeb && !demo {   // pages already open: first connect at launch, or back after a reconnect
+                js("window.loggerUp&&loggerUp()"); syncSoon(); return
+            }
             // Owners (firmware 1.4+): find out whose logger this is before showing the pages.
             DispatchQueue.global(qos: .userInitiated).async { [self] in
                 let o = bleSync("GET", "/api/owner.json").flatMap { $0.0 == 200 ? JSON.dict($0.1) : nil }
                 DispatchQueue.main.async { [self] in
                     noteOwner(o)
                     if let o, o["you"] as? String == "unclaimed", o["claim_open"] as? Bool == true { askClaim(o) }
-                    else { showWeb(); syncInBackground() }
+                    else { showWeb(); syncSoon() }
                 }
             }
+        case .connecting:
+            // Straight into the pages, from the copies on this phone, while the logger this phone
+            // owns connects (fastConnect at launch): no waiting on "Connecting…".
+            if !launchOpened && ble.lastConnectFast && !showingWeb && store.count() > 0 { launchOpened = true; showWeb() }
         case .idle, .failed:
             if showingWeb && !demo { toast("Logger disconnected - showing the flights on this phone") }
         default: break
@@ -248,7 +254,10 @@ final class AppModel: NSObject, ObservableObject {
             else { resolve(id, 404, j, JSON.data(["error": "this flight's log isn't on the phone"])) }
         case ("GET", "/api/status.json"):
             resolve(id, 200, j, JSON.data(["fw": "", "state": "Idle", "downloading": false, "dump_bytes": 0,
-                                           "flights": store.count(), "via": "phone", "last": "", "rtc": false]))
+                                           "flights": store.count(), "via": "phone", "last": "", "rtc": false,
+                                           "connecting": { if case .connecting(let n) = ble.state { return n }
+                                                           if case .reconnecting(let n) = ble.state { return n }
+                                                           return "" }()]))
         case ("GET", "/api/console"):
             resolve(id, 200, j, JSON.data(["first": 0, "next": 0, "total": 0, "text": "(logger not connected)\n"]))
         case ("POST", "/api/time"): resolve(id, 200, j, JSON.data(["ok": true]))
@@ -297,6 +306,10 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     private func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
+
+    private var launchOpened = false
+    /// The background copy waits a few seconds so the pages' own first requests go first.
+    func syncSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [self] in if connected { syncInBackground() } } }
 
     func syncInBackground() {
         if syncing || updates.busy || viewOnly { return }

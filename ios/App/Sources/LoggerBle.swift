@@ -254,7 +254,11 @@ final class LoggerBle: NSObject, ObservableObject {
     // launch, never after a deliberate disconnect.
     var scannerAutoDone = false
 
+    /// True while the current connection was started by fastConnect (the logger used last time).
+    private(set) var lastConnectFast = false
+
     func connect(_ d: Discovered) {
+        lastConnectFast = false
         stopScan()
         // A fastConnect may still be pending toward a different peripheral
         // (machine off) — cancel it so the two never race.
@@ -306,6 +310,7 @@ final class LoggerBle: NSObject, ObservableObject {
         // someone else's, or a new one that hasn't been claimed yet. (No id = older firmware.)
         if let lid = defaults.string(forKey: "lastLoggerId"), !PhoneId.owned.contains(lid) { return false }
         scannerAutoDone = true
+        lastConnectFast = true
         stopScan()
         lastName = name
         userDisconnect = false

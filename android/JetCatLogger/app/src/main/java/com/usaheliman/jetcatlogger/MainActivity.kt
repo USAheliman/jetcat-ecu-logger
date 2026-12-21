@@ -117,6 +117,9 @@ class MainActivity : AppCompatActivity() {
         ble.onFound = { listAdapter?.submit(it) }
         ble.onState = { s -> onBleState(s) }
         showHome()
+        // Straight into the pages, from the copies on this phone, while the logger this phone
+        // owns connects (fastConnect, started by showHome): no waiting on "Connecting…".
+        if (ble.state is LoggerBle.State.Connecting && store.count() > 0) showWeb()
         requestPerms()
         // Upload whatever is waiting as soon as the phone has a connection.
         runCatching {
@@ -157,7 +160,10 @@ class MainActivity : AppCompatActivity() {
         when (s) {
             is LoggerBle.State.Ready -> {
                 statusText?.text = "Connected to ${s.name}"
-                if (webView != null) { syncInBackground(); return }   // back after a reconnect
+                if (webView != null) {   // pages already open: first connect at launch, or back after a reconnect
+                    webView?.evaluateJavascript("window.loggerUp&&loggerUp()", null)
+                    syncSoon(); return
+                }
                 // Owners (firmware 1.4+): find out whose logger this is before showing the pages.
                 Thread {
                     val o = bleSync("GET", "/api/owner.json")?.let { r ->
@@ -166,7 +172,7 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         noteOwner(o)
                         if (o != null && o.optString("you") == "unclaimed" && o.optBoolean("claim_open")) askClaim(o)
-                        else { showWeb(); syncInBackground() }
+                        else { showWeb(); syncSoon() }
                     }
                 }.start()
             }
@@ -509,7 +515,9 @@ class MainActivity : AppCompatActivity() {
             }
             method == "GET" && path == "/api/status.json" -> resolveJs(id, 200, j, json(JSONObject()
                 .put("fw", "").put("state", "Idle").put("downloading", false).put("dump_bytes", 0)
-                .put("flights", store.count()).put("via", "phone").put("last", "").put("rtc", false)))
+                .put("flights", store.count()).put("via", "phone").put("last", "").put("rtc", false)
+                .put("connecting", when (val st = ble.state) {
+                    is LoggerBle.State.Connecting -> st.name; is LoggerBle.State.Reconnecting -> st.name; else -> "" })))
             method == "GET" && path == "/api/console" -> resolveJs(id, 200, j,
                 json(JSONObject().put("first", 0).put("next", 0).put("total", 0).put("text", "(logger not connected)\n")))
             method == "POST" && path == "/api/time" -> resolveJs(id, 200, j, json(JSONObject().put("ok", true)))
@@ -554,6 +562,9 @@ class MainActivity : AppCompatActivity() {
 
     /** For Updates: back to the home screen after a firmware install (the logger restarts). */
     fun goHome() = showHome()
+
+    /** The background copy waits a few seconds so the pages' own first requests go first. */
+    private fun syncSoon() { root.postDelayed({ if (connected) syncInBackground() }, 4000) }
 
     private fun syncInBackground() {
         if (syncing || updates.busy || viewOnly) return

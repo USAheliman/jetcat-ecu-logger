@@ -2045,7 +2045,8 @@ async function pollStatus(){
       p.style.display="none";
       // Line 1: which logger and how many flights; line 2: battery and any warnings, so the
       // battery reading is never split across the two lines.
-      const l1=status.via==="phone"?`${status.flights} flight${status.flights===1?"":"s"} on this phone · logger not connected`:
+      const l1=status.via==="phone"?(status.connecting?`Connecting to ${status.connecting}… · ${status.flights} flight${status.flights===1?"":"s"} on this phone`
+        :`${status.flights} flight${status.flights===1?"":"s"} on this phone · logger not connected`):
         (status.owner?`${status.owner.name} · `:"")+`${status.flights} flight${status.flights===1?"":"s"}`+
         (!status.owner||status.via!=="ble"?` · ${viaText(status.via)}`:"");
       const l2=status.via==="phone"?"":[battText(status),status.state==="Fault"?"last download failed":"",
@@ -2062,6 +2063,13 @@ async function pollStatus(){
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(tab!=="flights")detailKey=null;if(tab==="fleet")fleetSerial=null;if(tab==="help"){helpTopic="overview";helpFrom=null;}render();window.scrollTo(0,0);
   if(tab==="console")pollConsole();});
 window.addEventListener("resize",()=>{if(tab==="trends")drawTrends();else if(detailKey)showFlight(detailKey);});
+// Phone app: the pages open from the phone's copies while the logger connects; once it is up,
+// set its clock and fetch its flights, names, service details and photos.
+window.loggerUp=async()=>{
+  try{await post("/api/time",{epoch:Math.floor(Date.now()/1000)});}catch(e){}
+  await pollStatus();
+  try{await loadFlights();}catch(e){}
+};
 (async()=>{
   // The phone sets the logger's clock at every connection.
   try{await post("/api/time",{epoch:Math.floor(Date.now()/1000)});}catch(e){}
