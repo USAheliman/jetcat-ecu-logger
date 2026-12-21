@@ -423,6 +423,14 @@ class MainActivity : AppCompatActivity() {
             val path = uri.path ?: "/"
             val m = method.uppercase()
             if (!connected) { answerFromPhone(id, m, path, uri); return }
+            // A model photo the phone already has (same size as the logger says it holds) comes
+            // from the phone: 30-40 KB over Bluetooth held up the app for ~20 s each time it opened.
+            if (m == "GET" && path == "/api/photo" && !viewOnly) {
+                val serial = uri.getQueryParameter("serial") ?: ""
+                val want = store.heliInfo().optJSONObject(serial)?.optLong("photo_len", 0L) ?: 0L
+                val have = store.photo(serial)
+                if (want > 0 && have != null && have.size.toLong() == want) { resolveJs(id, 200, "text/plain", have); return }
+            }
             ble.request(m, pq, emptyMap(), if (body.isEmpty()) null else body.toByteArray()) { res ->
                 val r = res.getOrNull()
                 if (r == null || r.code >= 500) {

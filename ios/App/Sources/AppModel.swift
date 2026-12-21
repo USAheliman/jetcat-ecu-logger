@@ -170,6 +170,16 @@ final class AppModel: NSObject, ObservableObject {
         if let q = comps.percentEncodedQuery, !q.isEmpty { pq += "?" + q }
         let query: [String: String] = Dictionary((comps.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         if !connected { answerFromPhone(id, m, path, query); return }
+        // A model photo the phone already has (same size as the logger says it holds) comes
+        // from the phone: 30-40 KB over Bluetooth held up the app for ~20 s each time it opened.
+        if m == "GET", path == "/api/photo", !viewOnly {
+            let serial = query["serial"] ?? ""
+            let info = store.heliInfo()[serial] as? JSONDict
+            let want = (info?["photo_len"] as? NSNumber)?.intValue ?? 0
+            if want > 0, let have = store.photo(serial), have.count == want {
+                resolve(id, 200, "text/plain", have); return
+            }
+        }
         ble.request(method: m, path: pq, body: body.isEmpty ? nil : Data(body.utf8)) { [weak self] result in
             guard let self else { return }
             guard case .success(let r) = result, r.code < 500 else {
