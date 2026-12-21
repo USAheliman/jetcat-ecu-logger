@@ -603,8 +603,48 @@ static void pullFrom(String host) {
             }
         }
     }
-    Con.printf("[pull] done: %u copied, %u already here, %u failed, %u model names added\n",
-               copied, skipped, failed, names);
+    // Service details and photos (Fleet page): copy each one this logger doesn't have; its own are kept.
+    auto field = [](const String& o, const char* n) -> String {
+        String p = String("\"") + n + "\":";
+        int a = o.indexOf(p);
+        if (a < 0) return "";
+        a += p.length();
+        if (o[a] == '"') { int e = o.indexOf('"', a + 1); return e < 0 ? String() : o.substring(a + 1, e); }
+        int b = a;
+        while (b < (int)o.length() && o[b] != ',' && o[b] != '}') ++b;
+        String v = o.substring(a, b); v.trim();
+        return v == "null" ? String() : v;
+    };
+    String info, mineInfo = store::heliInfoJson();
+    unsigned svc = 0, pics = 0;
+    if (httpGet(base + "/api/heliinfo.json", info, code)) {
+        int i = 0;
+        while ((i = info.indexOf("\":{", i)) >= 0) {
+            int s0 = info.lastIndexOf('"', i - 1), e = info.indexOf('}', i);
+            if (s0 < 0 || e < 0) break;
+            String serial = info.substring(s0 + 1, i), o = info.substring(i + 2, e + 1);
+            i = e + 1;
+            if (!store::validSerial(serial)) continue;
+            String mineO;
+            int m = mineInfo.indexOf("\"" + serial + "\":{");
+            if (m >= 0) mineO = mineInfo.substring(m, mineInfo.indexOf('}', m) + 1);
+            String sh = field(o, "service_h"), sd = field(o, "service_date"), iv = field(o, "interval_h");
+            bool haveSvc = field(mineO, "service_h").length() || field(mineO, "service_date").length() ||
+                           field(mineO, "interval_h").length();
+            if (!haveSvc && (sh.length() || sd.length() || iv.length()) && store::setHeliInfo(serial, sh, sd, iv)) {
+                Con.println("[pull] model " + serial + ": service details copied"); svc++;
+            }
+            if (field(mineO, "photo_len").toInt() <= 0 && field(o, "photo_len").toInt() > 0) {
+                power::noteActivity();
+                String b64; int c4;
+                if (httpGet(base + "/api/photo?serial=" + serial, b64, c4) && store::photoChunk(serial, 0, 1, b64)) {
+                    Con.println("[pull] model " + serial + ": photo copied"); pics++;
+                } else Con.printf("[pull] model %s: photo FAILED (HTTP %d)\n", serial.c_str(), c4);
+            }
+        }
+    }
+    Con.printf("[pull] done: %u copied, %u already here, %u failed, %u model names, %u service details, %u photos added\n",
+               copied, skipped, failed, names, svc, pics);
 }
 
 // ---------------------------------------------------------------- console
@@ -622,7 +662,7 @@ static void printHelp() {
         "  rmall YES         delete all flights\n"
         "  time <epoch>      set the clock (UTC seconds), e.g. from https://www.epochconverter.com\n"
         "  dl                download again now (duplicates are still skipped)\n"
-        "  pull <ip>         copy flights + model names from another logger on WiFi\n"
+        "  pull <ip>         copy flights, model names, service details + photos from another logger on WiFi\n"
         "  reparse <key>|all rebuild summaries + CSVs from the stored raw logs\n"
         "  trend [<key>]     trend flag showing; check a stored flight; 'trend test note|check', 'trend off'\n"
         "  wifi <ssid> <pw>  join home WiFi (for the browser and OTA updates); 'wifi off' to stop\n"

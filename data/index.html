@@ -1897,8 +1897,15 @@ ${H("Sending a command",`<p>Type a command in the box and tap <b>Send</b>. Usefu
 <li><code>net</code> - Wi-Fi, Bluetooth and firmware details.</li>
 <li><code>stay on</code> - keep the logger awake for bench work (until <code>stay off</code> or a restart).</li>
 <li><code>sleep</code> - put the logger to sleep now.</li>
-<li><code>dl</code> - download from the ECU again (same as the Settings button).</li></ul>
-<p>Commands that delete flights (<code>rm</code>, <code>rmall YES</code>) can't be undone, so use them with care.</p>`)}`,
+<li><code>dl</code> - download from the ECU again (same as the Settings button).</li>
+<li><code>trend 3934-0565</code> - check a stored flight against its usual range; <code>trend test note</code> / <code>trend test check</code> show the lights, <code>trend off</code> stops them.</li></ul>
+<p>Commands that delete flights (<code>rm</code>, <code>rmall YES</code>) can't be undone, so use them with care.</p>`)}
+${H("Moving to a new logger",`<p>To copy everything from your old logger onto a new one: flights, model names, service details and photos.</p><ol>
+<li>Release the old logger from your phone (<b>Release this logger</b> in Settings &gt; Owner), so the new one may read it.</li>
+<li>Put both loggers on the same Wi-Fi and power them from USB (or type <code>stay on</code> in each).</li>
+<li>On the old logger, type <code>net</code> and note its address, for example 192.168.1.243.</li>
+<li>Connect to the new logger and type <code>pull 192.168.1.243</code>. Each flight is listed as it copies; it ends with "done".</li></ol>
+<p>The old logger is only read; nothing on it changes. Anything the new logger already has is kept.</p>`)}`,
 
 logger:`
 <p class="lead">The logger runs on its own rechargeable battery, wakes up when it's needed and sleeps the rest of the time. Its three lights tell you what it's doing.</p>
