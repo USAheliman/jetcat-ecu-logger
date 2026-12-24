@@ -103,8 +103,11 @@ constexpr uint32_t COOLDOWN_MAX_MS      = 600000;  // keep asking for the log fo
 constexpr uint32_t XLO_RETRY_MS         = 10000;   // while the ECU refuses it (running / cooling down)
 constexpr size_t   XLO_EMPTY_MAX        = 1024;    // a dump this small with no rows = refused (V6 sends 164 B while cooling)
 constexpr uint32_t UNPLUG_TIMEOUT_MS    = 10000;   // no reply this long = unplugged
-constexpr long     SAME_SESSION_MAX_GAP_S = 10;    // last log row this close to ECU system time = same power-on
-                                                   // session as the flight (to be confirmed at the field)
+constexpr long     SAME_SESSION_MAX_GAP_S = 240;   // last log row this close to ECU system time = same power-on
+                                                   // as the flight. Field, 18 + 23 Dec 2026: the logger is plugged in
+                                                   // after the flight and the gap was 57-138 s (the ECU stops logging
+                                                   // after cool-down). Bench, 1 Nov 2026: an ECU switched off and on
+                                                   // again showed 278 s, so keep below that. The app uses the same limit.
 
 constexpr size_t XLO_BUF_SIZE = 96 * 1024;         // measured dump 46 KB; held in PSRAM
 constexpr size_t CONSOLE_BUF_SIZE = 64 * 1024;     // recent console output for /api/console; PSRAM

@@ -73,6 +73,7 @@ button.btn.danger{color:var(--bad);border-color:var(--bad)}
 input,select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
 label{display:block;font-size:13px;color:var(--ink2);margin:8px 0 4px}
 .chart{margin:4px 0 10px;position:relative}
+.kv.tap{cursor:pointer} .kv.tap .k{color:var(--accent)}
 .cursor{position:absolute;width:1px;background:var(--ink);opacity:.55;pointer-events:none;display:none}
 .chart .t{font-size:13px;font-weight:600;margin:6px 0 2px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px;white-space:nowrap}
 .chart .t span{font-weight:400;color:var(--ink2);font-variant-numeric:tabular-nums;margin-left:auto;text-align:right;white-space:normal}
@@ -266,15 +267,40 @@ function serviceInfo(serial){
 }
 function heliColour(serial){const all=[...new Set(flights.map(f=>f.serial))].sort();
   const i=all.indexOf(serial);return HELI_COLOURS[(i<0?0:i)%HELI_COLOURS.length];}
+// Clock time of a log time t (ECU seconds since power-on), or null. The logger reads its clock
+// together with the ECU's system time at download (downloaded_at, ecu_system_time_s), so any
+// log time of the same ECU power-on maps exactly. Same power-on: the log ends at most
+// SAME_SESSION_S before the download (as SAME_SESSION_MAX_GAP_S in src/config.h: field gaps
+// 57-138 s, an ECU switched off and on again 278 s). Logger firmware before 1.4.1 only trusted
+// 10 s, so flights it marked "unknown_log_older_than_session" are worked out here too.
+const SAME_SESSION_S=240;
+function clockFn(f){
+  const ok=f.time_source==="back_calculated"||
+    (f.time_source==="unknown_log_older_than_session"&&f.log_gap_s>=0&&f.log_gap_s<=SAME_SESSION_S);
+  if(!ok||!f.downloaded_at||!(f.ecu_system_time_s>=0)) return null;
+  const base=Date.parse(f.downloaded_at)-f.ecu_system_time_s*1000;
+  return isNaN(base)?null:(t=>new Date(base+t*1000));
+}
 function flightTime(f){
-  const lr=f.last_run||{};
+  const lr=f.last_run||{}, ck=clockFn(f);
   if(lr.ignition_at) return {date:new Date(lr.ignition_at),exact:true};
+  if(ck&&lr.ignition_t>=0) return {date:ck(lr.ignition_t),exact:true};
   if(f.downloaded_at) return {date:new Date(f.downloaded_at),exact:false};
   return null;
+}
+function hhmm(d){return d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"});}
+function hhmmss(d){return d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit",second:"2-digit"});}
+// "Flew 14:32–14:43, 23 Dec 2026" (ignition to shutdown), when the clock times are known.
+function flewText(f){
+  const lr=f.last_run||{}, ck=clockFn(f);
+  if(!ck||!(lr.ignition_t>=0)) return "";
+  const a=ck(lr.ignition_t), end=lr.shutdown_t>=0?lr.shutdown_t:lr.last_t;
+  return "Flew "+hhmm(a)+(end>=0?"–"+hhmm(ck(end)):"")+", "+a.toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
 }
 function fmtDate(d){return d.toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})+" "+
   d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"});}
 function whenText(f){
+  const fl=flewText(f); if(fl) return fl;
   const t=flightTime(f);
   if(!t) return "time unknown";
   return t.exact?fmtDate(t.date):"before "+fmtDate(t.date);
@@ -501,6 +527,12 @@ function drawChart(canvas,opt){
     c.stroke();c.setLineDash([]);c.globalAlpha=1;
     if(opt.points)s.y.forEach((v,i)=>{if(v==null)return;c.fillStyle=s.color;c.beginPath();c.arc(X(xs[i]),Y(v),3,0,7);c.fill();});}
   for(const m of opt.marks||[]){const s=opt.series[0];c.strokeStyle=m.color;c.lineWidth=2;c.beginPath();c.arc(X(xs[m.i]),Y(s.y[m.i]),6,0,7);c.stroke();}
+  // Pins: a labelled dot at a moment that matters (max EGT, lowest RPM, ...).
+  for(const p of opt.pins||[]){const px=X(p.x),py=Y(p.y);c.fillStyle=p.color;c.beginPath();c.arc(px,py,5,0,7);c.fill();
+    c.strokeStyle=css("--card");c.lineWidth=2;c.stroke();
+    c.font="bold 11px system-ui,sans-serif";c.textAlign=px>W-R-60?"right":px<L+60?"left":"center";
+    const ty=p.below?py+16:py-9;c.lineWidth=3;c.strokeStyle=css("--card");c.strokeText(p.label,px,ty);c.fillStyle=p.color;c.fillText(p.label,px,ty);
+    c.font="11px system-ui,sans-serif";}
   if(opt.pick){const s=opt.series[0],i=opt.pick.i,px=X(xs[i]),py=Y(s.y[i]);   // the flight shown in the card below
     c.save();c.strokeStyle=opt.pick.color;c.globalAlpha=.45;c.lineWidth=1.5;c.setLineDash([4,4]);c.beginPath();c.moveTo(px,T);c.lineTo(px,T+ph);c.stroke();c.restore();
     c.fillStyle=opt.pick.color;c.beginPath();c.arc(px,py,11,0,7);c.fill();
@@ -521,6 +553,7 @@ function linkedHover(xs,items){   // items: [{canvas, fn(i) -> text}]
     it.line.style.left=(it.canvas.offsetLeft+X)+"px";it.line.style.top=(it.canvas.offsetTop+m.T)+"px";
     it.line.style.height=m.ph+"px";it.line.style.display="block";
     $("#"+it.canvas.id+"-v").textContent=it.fn(i);}};
+  items.show=show;
   for(const it of items){
     const cv=it.canvas;
     const pick=e=>{const r=cv.getBoundingClientRect(),m=cv._map,px=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
@@ -528,6 +561,7 @@ function linkedHover(xs,items){   // items: [{canvas, fn(i) -> text}]
     cv.addEventListener("mousemove",pick);cv.addEventListener("touchstart",pick,{passive:true});
     cv.addEventListener("touchmove",pick,{passive:true});
   }
+  return show;
 }
 // Tap/drag on a chart shows the value at that point in its title line.
 function hover(canvas,xs,fn){
@@ -709,16 +743,16 @@ async function showFlight(key){
   $("#view").innerHTML=`<button class="back" onclick="closeFlight()">‹ All flights</button>
   <div class="card heli" style="--hc:${heliColour(f.serial)}">
     <div class="row"><h2>${esc(heliName(f.serial))} · run ${f.runs_ok}</h2><span class="sub">ECU ${esc(f.serial)}</span></div>
-    <div class="sub">${esc(whenText(f))}${f.time_source==="back_calculated"?"":" · times not available for this download"}</div>
+    <div class="sub">${esc(whenText(f))}${clockFn(f)?(f.downloaded_at?` · copied ${esc(hhmm(new Date(f.downloaded_at)))}`:""):" · times not available for this download"}</div>
     ${flags.map(x=>`<div class="fstrip big ${isSeen(f.key,x.key)?"":"flash "}${x.level==="check"?"chk":"note"}" onclick="showTrend('${esc(f.serial)}','${x.key}','${esc(f.key)}')">
       <b>${x.level==="check"?"⚠ Check before the next flight":"Note: outside the usual range"}</b><br>${esc(flagText(x,false))} <span>· Trend ›</span></div>`).join("")}
     <div class="grid">
       <div class="kv"><div class="k">Run time</div><div class="v">${mmss(runSecs(f))}</div></div>
       <div class="kv"${hl("start_s")}><div class="k">Start, ignition to run</div><div class="v">${lr.start_s>=0?lr.start_s+" s":"–"}</div></div>
-      <div class="kv"${hl("peak_start_egt_c")}><div class="k">Peak EGT, start</div><div class="v">${lr.peak_start_egt_c} °C</div></div>
-      <div class="kv"${hl("max_egt_c")}><div class="k">Max EGT, flight</div><div class="v">${flew(f)?lr.max_egt_c+" °C":"– ground run"}</div></div>
+      <div class="kv tap"${hl("peak_start_egt_c")} onclick="jumpTo('egt','startegt')"><div class="k">Peak EGT, start ›</div><div class="v">${lr.peak_start_egt_c} °C</div></div>
+      <div class="kv${flew(f)?" tap":""}"${hl("max_egt_c")}${flew(f)?` onclick="jumpTo('egt','maxegt')"`:""}><div class="k">Max EGT, flight${flew(f)?" ›":""}</div><div class="v">${flew(f)?lr.max_egt_c+" °C":"– ground run"}</div></div>
       <div class="kv"${hl("mean_flight_rpm")}><div class="k">Mean RPM, flight</div><div class="v">${flew(f)?Math.round(lr.mean_flight_rpm).toLocaleString():"–"}</div></div>
-      <div class="kv"${hl("min_flight_rpm")}><div class="k">Lowest RPM, flight</div><div class="v">${flew(f)?lr.min_flight_rpm.toLocaleString():"–"}</div></div>
+      <div class="kv${flew(f)?" tap":""}"${hl("min_flight_rpm")}${flew(f)?` onclick="jumpTo('rpm','minrpm')"`:""}><div class="k">Lowest RPM, flight${flew(f)?" ›":""}</div><div class="v">${flew(f)?lr.min_flight_rpm.toLocaleString():"–"}</div></div>
       <div class="kv"${hl("mean_flight_pump_v")}><div class="k">Mean pump, flight</div><div class="v">${flew(f)?lr.mean_flight_pump_v.toFixed(3)+" V":"–"}</div></div>
       <div class="kv"${hl("min_start_batt_v")}><div class="k">Lowest battery, start</div><div class="v">${lr.min_start_batt_v.toFixed(2)} V</div></div>
       <div class="kv"><div class="k">Shutdown</div><div class="v" style="font-size:14px">${sess?esc(OFFS[f.off_condition]||f.off_condition):"–"}</div></div>
@@ -744,7 +778,7 @@ async function flightLog(f){
   if(!csvCache[f.key]) csvCache[f.key]=await api("/api/flight.csv?key="+encodeURIComponent(f.key));
   const rows=csvCache[f.key].trim().split("\n").slice(1).map(l=>l.split(","));
   const t=rows.map(r=>+r[0]), t0=(f.last_run&&f.last_run.ignition_t>=0)?f.last_run.ignition_t:t[0];
-  return {x:t.map(v=>v-t0),rpm:rows.map(r=>+r[1]),set:rows.map(r=>+r[2]),egt:rows.map(r=>+r[3]),
+  return {t,t0,x:t.map(v=>v-t0),rpm:rows.map(r=>+r[1]),set:rows.map(r=>+r[2]),egt:rows.map(r=>+r[3]),
           pump:rows.map(r=>+r[4]),st:rows.map(r=>+r[5]),thr:rows.map(r=>+r[6]),batt:rows.map(r=>+r[8]),fromIgn:!!(f.last_run&&f.last_run.ignition_t>=0)};
 }
 function previousFlight(f){
@@ -752,31 +786,61 @@ function previousFlight(f){
   for(let k=i-1;k>=0;k--) if(list[k].log_status==="full") return list[k];
   return null;
 }
+// Time-of-day axis on the flight charts (remembered on this phone/browser).
+let tod=false; try{tod=localStorage.getItem("jcl.tod")==="1";}catch(e){}
+let chartsFlight=null, jumpPoints=null, pendingJump=null;
+function setTod(on){tod=on;try{localStorage.setItem("jcl.tod",on?"1":"0");}catch(e){}if(chartsFlight)flightCharts(chartsFlight.el,chartsFlight.f,chartsFlight.p);}
+// Tap a figure on the flight page: scroll to its chart and put the cursor on that moment.
+function jumpTo(chart,what){
+  if(!jumpPoints){pendingJump=[chart,what];return;}
+  const i=jumpPoints[what], cv=$("#"+jumpPoints.prefix+"-"+chart); if(!cv||i==null||i<0) return;
+  const hdr=document.querySelector("header");
+  window.scrollTo({top:cv.getBoundingClientRect().top+scrollY-(hdr?hdr.offsetHeight:0)-40,behavior:"smooth"});
+  jumpPoints.show(i);
+}
 async function flightCharts(el,f,p){
+  chartsFlight={el,f,p}; jumpPoints=null;
+  const ck=clockFn(f);
   if(f.log_status!=="full"){el.innerHTML=`<div class="sub">No log was downloaded for this flight.</div>`;return;}
   try{
     const a=await flightLog(f), pf=previousFlight(f);
     let b=null; if(pf){try{b=await flightLog(pf);}catch(e){}}
-    el.innerHTML=chartBlock("Throttle position",p+"-thr")+chartBlock("RPM and set RPM",p+"-rpm")+chartBlock("EGT",p+"-egt")+chartBlock("Pump voltage",p+"-pump")+chartBlock("Battery",p+"-batt")+
-      `<div class="note">Time from ignition${a.fromIgn?"":" (from the start of the log: no start was found)"}.
+    el.innerHTML=(ck?`<div class="chips">${chip("From ignition",!tod,"setTod(false)")}${chip("Time of day",tod,"setTod(true)")}</div>`:"")+chartBlock("Throttle position",p+"-thr")+chartBlock("RPM and set RPM",p+"-rpm")+chartBlock("EGT",p+"-egt")+chartBlock("Pump voltage",p+"-pump")+chartBlock("Battery",p+"-batt")+
+      
+      `<div class="note">${tod&&ck?"Time of day.":`Time from ignition${a.fromIgn?"":" (from the start of the log: no start was found)"}.`}
        ${b?`Faint dashed line: previous flight, run ${pf.runs_ok}.`:"No earlier flight of this model to compare with yet."}
        Tap or drag on any chart: the line shows the same moment on all of them.</div>`;
-    const k=v=>Math.round(v/1000)+"k", tx={xfmt:tfmt,xstep:1,xsteps:TIME_STEPS};
+    const k=v=>Math.round(v/1000)+"k";
+    // Time of day: the same x (seconds from ignition), labelled as clock times.
+    const t0=a.t0, tx=tod&&ck?{xfmt:v=>hhmm(ck(t0+v)),xstep:60,xsteps:TIME_STEPS.filter(s=>s>=60)}:{xfmt:tfmt,xstep:1,xsteps:TIME_STEPS};
+    const at=i=>tfmt(a.x[i])+(ck?" ("+hhmmss(ck(t0+a.x[i]))+")":"");
+    // Pins at the moments that matter, found in the log itself.
+    const lr=f.last_run||{}, inFlight=i=>lr.run_t>=0&&lr.shutdown_t>=0&&a.t[i]>=lr.run_t&&a.t[i]<=lr.shutdown_t;
+    const arg=(arr,ok,better)=>{let b=-1;for(let i=0;i<arr.length;i++)if(ok(i)&&(b<0||better(arr[i],arr[b])))b=i;return b;};
+    // The moment the summary figure comes from (its window ends before the run-down), else the extreme in the window.
+    const find=(arr,v,ok,better)=>{const i=arr.findIndex((x,i)=>ok(i)&&x===v);return i>=0?i:arg(arr,ok,better);};
+    const iMaxEgt=flew(f)?find(a.egt,lr.max_egt_c,inFlight,(u,v)=>u>v):-1, iMinRpm=flew(f)?find(a.rpm,lr.min_flight_rpm,inFlight,(u,v)=>u<v):-1;
+    const iStartEgt=arg(a.egt,i=>lr.run_t>=0?a.t[i]<=lr.run_t:a.x[i]<=120,(u,v)=>u>v);
+    const pin=(i,arr,label,color,below)=>i<0?[]:[{x:a.x[i],y:arr[i],label,color,below}];
+    const egtPins=[...pin(iMaxEgt,a.egt,"max "+(iMaxEgt>=0?a.egt[iMaxEgt]:"")+" °C",css("--bad")),...pin(iStartEgt,a.egt,"start "+(iStartEgt>=0?a.egt[iStartEgt]:"")+" °C",css("--warn"))];
+    const rpmPins=pin(iMinRpm,a.rpm,"lowest "+(iMinRpm>=0?Math.round(a.rpm[iMinRpm]/100)/10+"k":""),css("--bad"),true);
     const prev=(key,color)=>b?[{x:b.x,y:b[key],color,dash:[3,3],width:1.2,alpha:.45}]:[];
-    drawChart($("#"+p+"-rpm"),{x:a.x,series:[...prev("rpm",css("--rpm")),{y:a.set,color:css("--set"),dash:[4,3],width:1.2},{y:a.rpm,color:css("--rpm")}],yfmt:k,ystep:1000,...tx});
+    drawChart($("#"+p+"-rpm"),{x:a.x,series:[...prev("rpm",css("--rpm")),{y:a.set,color:css("--set"),dash:[4,3],width:1.2},{y:a.rpm,color:css("--rpm")}],pins:rpmPins,yfmt:k,ystep:1000,...tx});
     drawChart($("#"+p+"-thr"),{x:a.x,series:[...prev("thr",css("--thr")),{y:a.thr,color:css("--thr")}],yfix:[0,105],yfmt:v=>Math.round(v)+"%",ystep:1,...tx});
-    drawChart($("#"+p+"-egt"),{x:a.x,series:[...prev("egt",css("--egt")),{y:a.egt,color:css("--egt")}],yfmt:v=>Math.round(v),ystep:1,...tx});
+    drawChart($("#"+p+"-egt"),{x:a.x,series:[...prev("egt",css("--egt")),{y:a.egt,color:css("--egt")}],pins:egtPins,yfmt:v=>Math.round(v),ystep:1,...tx});
     drawChart($("#"+p+"-pump"),{x:a.x,series:[...prev("pump",css("--pump")),{y:a.pump,color:css("--pump")}],yfmt:v=>v.toFixed(2),ystep:0.01,...tx});
     drawChart($("#"+p+"-batt"),{x:a.x,series:[...prev("batt",css("--batt")),{y:a.batt,color:css("--batt")}],yfmt:v=>v.toFixed(2),ystep:0.01,...tx});
-    const lab=i=>`${tfmt(a.x[i])} · ${STATES[a.st[i]]||"state "+a.st[i]}`;
+    const lab=i=>`${at(i)} · ${STATES[a.st[i]]||"state "+a.st[i]}`;
     const pv=(i,key,fmt)=>{if(!b)return "";const j=nearest(b.x,a.x[i]);return Math.abs(b.x[j]-a.x[i])<=2?` · prev ${fmt(b[key][j])}`:"";};
     // One cursor across all the charts; each title shows the time, the RPM one the engine state too.
-    linkedHover(a.x,[
-      {canvas:$("#"+p+"-thr"),fn:i=>`${tfmt(a.x[i])} · throttle ${a.thr[i]} %${pv(i,"thr",v=>v+" %")}`},
+    const show=linkedHover(a.x,[
+      {canvas:$("#"+p+"-thr"),fn:i=>`${at(i)} · throttle ${a.thr[i]} %${pv(i,"thr",v=>v+" %")}`},
       {canvas:$("#"+p+"-rpm"),fn:i=>`${lab(i)} · ${a.rpm[i].toLocaleString()} (set ${a.set[i].toLocaleString()})${pv(i,"rpm",v=>v.toLocaleString())}`},
-      {canvas:$("#"+p+"-egt"),fn:i=>`${tfmt(a.x[i])} · ${a.egt[i]} °C${pv(i,"egt",v=>v+" °C")}`},
-      {canvas:$("#"+p+"-pump"),fn:i=>`${tfmt(a.x[i])} · ${a.pump[i].toFixed(2)} V${pv(i,"pump",v=>v.toFixed(2)+" V")}`},
-      {canvas:$("#"+p+"-batt"),fn:i=>`${tfmt(a.x[i])} · ${a.batt[i].toFixed(2)} V${pv(i,"batt",v=>v.toFixed(2)+" V")}`}]);
+      {canvas:$("#"+p+"-egt"),fn:i=>`${at(i)} · ${a.egt[i]} °C${pv(i,"egt",v=>v+" °C")}`},
+      {canvas:$("#"+p+"-pump"),fn:i=>`${at(i)} · ${a.pump[i].toFixed(2)} V${pv(i,"pump",v=>v.toFixed(2)+" V")}`},
+      {canvas:$("#"+p+"-batt"),fn:i=>`${at(i)} · ${a.batt[i].toFixed(2)} V${pv(i,"batt",v=>v.toFixed(2)+" V")}`}]);
+    jumpPoints={prefix:p,show,maxegt:iMaxEgt,minrpm:iMinRpm,startegt:iStartEgt};
+    if(pendingJump){const j=pendingJump;pendingJump=null;jumpTo(...j);}
   }catch(e){el.innerHTML=`<div class="sub">Could not load the log: ${esc(e.message)}</div>`;}
 }
 
@@ -1804,6 +1868,8 @@ ${H("The figures",`<ul>
 <li><b>Failsafes</b> - how many times, and for how long in total, the ECU was in failsafe.</li>
 <li><b>Engine total</b> and <b>Starts OK / failed</b> - the ECU's lifetime counters at the time of this flight.</li></ul>
 <p>"Shutdown reason and failsafes are only shown when…" appears when the ECU had been switched off and on before the logger was plugged in. The ECU clears those two at power-up, so plug the logger in <b>before</b> switching the model off to keep them.</p>
+<p>The line under the title says <b>when you flew</b>, e.g. "Flew 14:32–14:43", and when the logger copied the flight. The logger can only work out the times when it is plugged in within about 4 minutes of the ECU finishing its cool-down, with the model still switched on; otherwise you see "times not available".</p>
+<p><b>Peak EGT, start</b>, <b>Max EGT, flight</b> and <b>Lowest RPM, flight</b> are blue: tap one to jump to that moment on its chart.</p>
 <p>A <b>coloured banner</b> at the top shows each figure outside this model's usual range: <b>red "Check before the next flight"</b> or <b>yellow "Note"</b>. Tap it to open the trend chart for that figure (see <a onclick="openHelp('trends')">Trends</a>).</p>`)}
 ${H("The charts",`<ul>
 <li><b>Throttle position</b> - the throttle the ECU received from your transmitter, 0-100 %.</li>
@@ -1811,7 +1877,8 @@ ${H("The charts",`<ul>
 <li><b>EGT</b> - exhaust gas temperature in °C.</li>
 <li><b>Pump voltage</b> - how hard the fuel pump was driven.</li>
 <li><b>Battery</b> - the ECU battery voltage.</li></ul>
-<p>Time 0 is the moment of ignition, so the start is always at the left; the time before ignition shows as negative.
+<p>Time 0 is the moment of ignition, so the start is always at the left; the time before ignition shows as negative. When the flight's times are known, <b>Time of day</b> above the charts shows clock times instead, and the readout gives the clock time in brackets, e.g. "4:20 (14:36:55)", so you can match a moment to an alarm on your transmitter.</p>
+<p><b>Labelled dots</b> mark the moments that matter: the start's EGT peak and the flight's max EGT on the EGT chart, the flight's lowest RPM on the RPM chart.
 The <b>faint dashed line</b> is this model's previous flight, lined up the same way, so you can compare the two directly.</p>
 <p><b>Tap or drag on any chart</b>: a vertical line appears at the same moment on every chart, and each chart's title shows the values at that moment (and the previous flight's, when there is one). This shows, for example, exactly what the pump and EGT were doing when you opened the throttle.</p>`)}
 ${H("Buttons",`<ul>
