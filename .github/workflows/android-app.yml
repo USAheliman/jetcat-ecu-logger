@@ -73,6 +73,7 @@ jobs:
         run: |
           if [ -z "$PLAY_JSON" ]; then echo "::warning::No PLAY_SERVICE_ACCOUNT_JSON secret: not sent to Google Play."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           echo "go=true" >> "$GITHUB_OUTPUT"
+          echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/whatsnew"
           git log -1 --format=%s | cut -c1-480 > "$RUNNER_TEMP/whatsnew/whatsnew-en-GB"
       - uses: r0adkll/upload-google-play@v1
@@ -81,7 +82,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.jettracerc.app
           releaseFiles: JetTraceRC-GooglePlay.aab
-          releaseName: dev-${{ github.sha }}
+          releaseName: dev-${{ steps.play.outputs.short }}
           track: internal
           status: completed
           whatsNewDirectory: ${{ runner.temp }}/whatsnew
