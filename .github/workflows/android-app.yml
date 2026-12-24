@@ -63,3 +63,25 @@ jobs:
           else
             gh release create app-latest JetTraceRC.apk JetTraceRC-GooglePlay.aab --title "JetTrace RC app (dev build)" --notes "$NOTES" --prerelease
           fi
+      # Test builds of the next version go straight to the Play internal testing track, so they
+      # arrive on the testers' phones as an ordinary Play update. Robot account github-play-upload
+      # (Google Cloud project jettrace-play) may only release to testing tracks.
+      - name: Play internal testing (branch next)
+        id: play
+        if: steps.key.outputs.signed == 'true' && github.ref == 'refs/heads/next'
+        env: { PLAY_JSON: "${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}" }
+        run: |
+          if [ -z "$PLAY_JSON" ]; then echo "::warning::No PLAY_SERVICE_ACCOUNT_JSON secret: not sent to Google Play."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/whatsnew"
+          git log -1 --format=%s | cut -c1-480 > "$RUNNER_TEMP/whatsnew/whatsnew-en-GB"
+      - uses: r0adkll/upload-google-play@v1
+        if: steps.play.outputs.go == 'true'
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.jettracerc.app
+          releaseFiles: JetTraceRC-GooglePlay.aab
+          releaseName: dev-${{ github.sha }}
+          track: internal
+          status: completed
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew
