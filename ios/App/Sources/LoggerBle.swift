@@ -38,6 +38,25 @@ final class LoggerBle: NSObject, ObservableObject {
         var name: String                 // a board can be renamed while it sits in the list (0.9.828)
         let rssi: Int
         let peripheral: CBPeripheral
+        /// The logger's 4-hex id and owner flags from its advert (firmware 1.4+; nil/-1 before):
+        /// bit0 claimed, bit1 claim window open, bit2 ECU connected, bit3 "add a phone" open.
+        var loggerId: String? = nil
+        var flags: Int = -1
+        var claimed: Bool { flags >= 0 && flags & 1 != 0 }
+        var ecuOn: Bool { flags >= 0 && flags & 4 != 0 }
+        /// Ours: we claimed it and its advert still says claimed (older firmware has no flags).
+        var mine: Bool {
+            guard let id = loggerId, PhoneId.owned.contains(id) else { return false }
+            return flags < 0 || claimed
+        }
+    }
+
+    /// Manufacturer data (firmware 1.4+): company 0xFFFF, 'J', version, flags, 2-byte id.
+    static func ownerInfo(_ adv: [String: Any]) -> (String, Int)? {
+        guard let m = adv[CBAdvertisementDataManufacturerDataKey] as? Data, m.count >= 7 else { return nil }
+        let b = [UInt8](m)
+        guard b[0] == 0xFF, b[1] == 0xFF, b[2] == UInt8(ascii: "J") else { return nil }
+        return (String(format: "%02X%02X", b[5], b[6]), Int(b[4]))
     }
 
     enum State: Equatable {
@@ -202,7 +221,8 @@ final class LoggerBle: NSObject, ObservableObject {
                 let v = Int(s.rounded())
                 if v != self.found[i].rssi {
                     self.found[i] = Discovered(id: self.found[i].id, name: self.found[i].name,
-                                               rssi: v, peripheral: self.found[i].peripheral)
+                                               rssi: v, peripheral: self.found[i].peripheral,
+                                               loggerId: self.found[i].loggerId, flags: self.found[i].flags)
                     changed = true
                 }
             }
@@ -255,6 +275,8 @@ final class LoggerBle: NSObject, ObservableObject {
                                   forKey: "lastDeviceId")
         UserDefaults.standard.set(d.name, forKey: "lastDeviceName")
         UserDefaults.standard.set(d.rssi, forKey: "lastDeviceRssi")
+        if let lid = d.loggerId { UserDefaults.standard.set(lid, forKey: "lastLoggerId") }
+        else { UserDefaults.standard.removeObject(forKey: "lastLoggerId") }
         central.connect(d.peripheral, options: nil)
     }
 
@@ -280,6 +302,9 @@ final class LoggerBle: NSObject, ObservableObject {
         // rather than connecting blind (Malcolm 2026-09-12).
         let lastRssi = defaults.integer(forKey: "lastDeviceRssi")
         if lastRssi != 0 && lastRssi <= Self.weakRssi { return false }
+        // Owners (firmware 1.4+): only straight back into a logger this phone owns - never into
+        // someone else's, or a new one that hasn't been claimed yet. (No id = older firmware.)
+        if let lid = defaults.string(forKey: "lastLoggerId"), !PhoneId.owned.contains(lid) { return false }
         scannerAutoDone = true
         stopScan()
         lastName = name
@@ -369,6 +394,8 @@ final class LoggerBle: NSObject, ObservableObject {
         nextReqId = nextReqId >= 999_999 ? 1 : nextReqId + 1
         var text = "\(method) \(path)\n"
         text += "X-Req: \(id)\n"
+        // Who this phone is (owners, firmware 1.4+; older firmware ignores it).
+        for (k, v) in PhoneId.headers { text += "\(k): \(v)\n" }
         for (k, v) in headers { text += "\(k): \(v)\n" }
         text += "\n"
         var payload = Data(text.utf8)
@@ -699,7 +726,14 @@ extension LoggerBle: CBCentralManagerDelegate, CBPeripheralDelegate {
         let id = peripheral.identifier, r = Double(RSSI.intValue)
         smoothRssi[id] = smoothRssi[id].map { $0 + Self.smoothing * (r - $0) } ?? r
         lastHeard[id] = Date()
+        let owner = Self.ownerInfo(advertisementData)
+        // Owners cleared on the logger (button held, console unclaim): no longer ours.
+        if let o = owner, o.1 & 1 == 0, PhoneId.owned.contains(o.0) { PhoneId.forget(o.0) }
         if let i = found.firstIndex(where: { $0.id == id }) {
+            if let o = owner, found[i].loggerId != o.0 || found[i].flags != o.1 {
+                found[i].loggerId = o.0
+                found[i].flags = o.1
+            }
             // 0.9.828: a board already in the list can come back under a NEW
             // name - a rename reboots it in ~5 s, well inside the 12 s that
             // would have let the old entry expire, and every fresh advert only
@@ -716,7 +750,8 @@ extension LoggerBle: CBCentralManagerDelegate, CBPeripheralDelegate {
             }
         } else {
             // A receiver appearing for the first time shows at once, not in a second.
-            found.append(Discovered(id: id, name: name, rssi: RSSI.intValue, peripheral: peripheral))
+            found.append(Discovered(id: id, name: name, rssi: RSSI.intValue, peripheral: peripheral,
+                                    loggerId: owner?.0, flags: owner?.1 ?? -1))
             found.sort { $0.rssi > $1.rssi }
             note("heard \(name) at \(RSSI.intValue) dBm")
             if publishTimer == nil { startPublishing() }

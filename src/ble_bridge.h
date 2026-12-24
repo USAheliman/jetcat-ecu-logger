@@ -150,6 +150,12 @@ public:
         return httpServer.arg("plain");
     }
     String uri() { return bleActive ? blePath : httpServer.uri(); }
+    // A request header sent by the phone app over Bluetooth ("" over WiFi, or if absent).
+    String header(const String& name) {
+        if (!bleActive) return String();
+        for (auto& h : bleHeaders) if (h.first.equalsIgnoreCase(name)) return h.second;
+        return String();
+    }
 
     void sendHeader(const String& k, const String& v) {
         if (bleActive) { if (k.equalsIgnoreCase("Location")) bleLocation = v; return; }
@@ -238,6 +244,33 @@ class BleServerCallbacks : public NimBLEServerCallbacks {
 };
 
 // ---------------------------------------------------------------- start / stop
+// Manufacturer data in the advert (primary packet, so a scan sees it without asking):
+// company 0xFFFF (test/internal), 'J', version 1, flags (owner.h: claimed, claim window open,
+// ECU connected, invite open), then the logger's 2-byte id (the "A3F7" in its name).
+inline std::string bleMfrData(uint8_t flags, const String& id4) {
+    uint8_t d[7] = {0xFF, 0xFF, 'J', 1, flags, 0, 0};
+    if (id4.length() == 4) {
+        d[5] = (uint8_t)strtoul(id4.substring(0, 2).c_str(), nullptr, 16);
+        d[6] = (uint8_t)strtoul(id4.substring(2, 4).c_str(), nullptr, 16);
+    }
+    return std::string((const char*)d, sizeof(d));
+}
+
+// New name / flags on the air. The advert and scan response are rebuilt from scratch
+// (NimBLE's setName/setManufacturerData append rather than replace).
+inline void bleSetAdvert(const String& name, uint8_t flags, const String& id4) {
+    if (!bleInited) return;
+    NimBLEDevice::setDeviceName(name.c_str());
+    NimBLEAdvertisementData adv, rsp;
+    adv.setFlags(0x02 | 0x04);   // LE general discoverable, BR/EDR not supported
+    adv.addServiceUUID(NimBLEUUID(BLE_SVC_UUID));
+    adv.setManufacturerData(bleMfrData(flags, id4));
+    rsp.setName(name.c_str());
+    NimBLEAdvertising* a = NimBLEDevice::getAdvertising();
+    bool ok = a->setAdvertisementData(adv) && a->setScanResponseData(rsp);
+    if (!ok) Con.println("[ble] advert update failed");
+}
+
 inline void bleInitOnce(const char* name) {
     if (bleInited) return;
     NimBLEDevice::init(name);

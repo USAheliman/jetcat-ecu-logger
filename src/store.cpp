@@ -378,6 +378,11 @@ String helisJson() {
     return j + "}";
 }
 
+String heliName(const String& serial) {
+    for (auto& p : loadHelis()) if (p.first == serial) return p.second;
+    return String();
+}
+
 bool setHeliName(const String& serial, const String& name) {
     for (char c : serial) if (!isDigit(c)) return false;
     if (!serial.length() || name.length() > 40) return false;

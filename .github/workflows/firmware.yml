@@ -1,11 +1,16 @@
-# Compile check of the logger firmware (both boards) and the parser unit test on every push
-# that touches the firmware. Publishes nothing; releases come from release.yml.
+# Compile check of the logger firmware and the parser unit test on every push that touches
+# the firmware. The build also goes on the "firmware-test" pre-release (name dev-<commit>),
+# so the app can put a test build on a logger over Bluetooth (Settings > Updates >
+# "Show test builds"). Proper releases come from release.yml.
 name: Firmware
 
 on:
   push:
-    paths: [ "src/**", "lib/**", "data/index.html", "platformio.ini", "partitions.csv", "test/**", ".github/workflows/firmware.yml" ]
+    paths: [ "src/**", "lib/**", "data/index.html", "platformio.ini", "partitions.csv", "fw_version.py", "test/**", ".github/workflows/firmware.yml" ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -18,9 +23,24 @@ jobs:
         with:
           path: ~/.platformio
           key: pio-${{ hashFiles('platformio.ini') }}
-      - name: Build both boards
+      - name: Build
         run: |
           pip install -q platformio
           pio run -e xiao_plus
       - name: Parser unit test
         run: pio test -e native
+      - name: Publish to the firmware-test pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA=$(git rev-parse --short=7 HEAD)
+          VER="dev-$SHA"
+          strings .pio/build/xiao_plus/firmware.bin | grep -q "$VER" || { echo "::error::$VER not found in the firmware"; exit 1; }
+          mkdir -p out && cp .pio/build/xiao_plus/firmware.bin out/firmware-xiao_plus.bin
+          NOTES="Test build $VER (branch ${GITHUB_REF_NAME}), $(date -u '+%d %b %Y %H:%M') UTC. Not a release: only shown in the app when Show test builds is ticked."
+          if gh release view firmware-test >/dev/null 2>&1; then
+            gh release upload firmware-test out/firmware-xiao_plus.bin --clobber
+            gh release edit firmware-test --title "$VER" --notes "$NOTES" --prerelease
+          else
+            gh release create firmware-test out/firmware-xiao_plus.bin --title "$VER" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
+          fi

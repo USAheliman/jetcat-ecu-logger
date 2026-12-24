@@ -12,4 +12,5 @@ String ip();
 bool bleConnected();        // a phone is connected over Bluetooth
 bool otaBusy();               // a firmware update is being written
 void markFirmwareGood();      // confirms a freshly updated firmware (see rollback note in net.cpp)
+void refreshAdvert(const String& name, uint8_t flags, const String& id4);   // Bluetooth name + owner flags
 }

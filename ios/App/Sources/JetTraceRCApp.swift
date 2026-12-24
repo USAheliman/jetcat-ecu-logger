@@ -63,22 +63,41 @@ struct HomeView: View {
         }
     }
 
+    /// One logger in the list. Owners (firmware 1.4+): this phone's own loggers come first;
+    /// someone else's are greyed and ask before connecting (look only).
+    @ViewBuilder private func loggerRow(_ d: LoggerBle.Discovered) -> some View {
+        let note: String = d.flags < 0 ? ""
+            : d.mine ? (d.ecuOn ? "Yours · plugged in" : "Yours")
+            : d.claimed ? "Someone else's · look only"
+            : "New · no owner yet" + (d.ecuOn ? " · plugged in" : "")
+        Button { model.tapLogger(d) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(d.name).font(.body.weight(.medium))
+                    if !note.isEmpty { Text(note).font(.caption).foregroundColor(.secondary) }
+                }
+                Spacer()
+                Text("\(LoggerBle.signalWord(d.rssi)) (\(d.rssi) dBm)")
+                    .font(.footnote)
+                    .foregroundColor(LoggerBle.tooWeak(d.rssi) ? .orange : .secondary)
+            }
+            .padding(.vertical, 4)
+            .opacity(d.claimed && !d.mine ? 0.5 : 1)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("JetTrace RC").font(.largeTitle.bold())
             Text(statusText).font(.subheadline).foregroundColor(.secondary)
             if let note = ble.connectNote { Text(note).font(.footnote).foregroundColor(.orange) }
-            Text("Loggers nearby").font(.caption).foregroundColor(.secondary).padding(.top, 6)
-            List(ble.found) { d in
-                Button { ble.connect(d) } label: {
-                    HStack {
-                        Text(d.name).font(.body.weight(.medium))
-                        Spacer()
-                        Text("\(LoggerBle.signalWord(d.rssi)) (\(d.rssi) dBm)")
-                            .font(.footnote)
-                            .foregroundColor(LoggerBle.tooWeak(d.rssi) ? .orange : .secondary)
-                    }
-                    .padding(.vertical, 6)
+            List {
+                let mine = ble.found.filter { $0.mine }, rest = ble.found.filter { !$0.mine }
+                if !mine.isEmpty {
+                    Section(header: Text("Your loggers")) { ForEach(mine) { loggerRow($0) } }
+                }
+                if !rest.isEmpty {
+                    Section(header: Text(mine.isEmpty ? "Loggers nearby" : "Other loggers nearby")) { ForEach(rest) { loggerRow($0) } }
                 }
             }
             .listStyle(.plain)

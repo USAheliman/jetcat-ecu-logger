@@ -81,6 +81,9 @@ class MainActivity : AppCompatActivity() {
     private var driveText: TextView? = null
     private var driveButton: Button? = null
     @Volatile private var syncing = false
+    // Connected to someone else's logger (firmware 1.4+ owners): the pages may look, but nothing
+    // is copied to this phone, and the phone's own flights are not mixed into its lists.
+    @Volatile private var viewOnly = false
     private lateinit var updates: Updates
     private var signInCancelled = false
 
@@ -91,7 +94,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         store = FlightStore(this)
         drive = OneDrive(this, BuildConfig.ONEDRIVE_CLIENT_ID)
-        backups = Backups(store, runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?")
+        backups = Backups(store, runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?",
+            phone = { PhoneId.backupInfo(this) })
         // Fingerprint files from before this version, and back up anything not yet backed up.
         Thread { runCatching { backups.backupIfChanged() }; runOnUiThread { pageRefresh() } }.start()
         ble = LoggerBle(this)
@@ -101,10 +105,13 @@ class MainActivity : AppCompatActivity() {
         root = FrameLayout(this)
         setContentView(root)
         // Android 15 draws apps edge to edge (under the status and navigation bars): keep the
-        // home screen and the pages clear of them, and of any camera cut-out.
+        // home screen and the pages clear of them, and of any camera cut-out. Edge to edge, the
+        // keyboard no longer shrinks the window by itself, so its height is padded too (or it
+        // covers the Console's command line).
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(b.left, b.top, b.right, b.bottom)
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, ime.bottom))
             WindowInsetsCompat.CONSUMED
         }
         androidx.core.content.ContextCompat.registerReceiver(this, sharedReceiver,
@@ -153,8 +160,18 @@ class MainActivity : AppCompatActivity() {
             is LoggerBle.State.Ready -> {
                 statusText?.text = "Connected to ${s.name}"
                 if (demoMode) closeWeb()
-                showWeb()
-                syncInBackground()
+                if (webView != null) { syncInBackground(); return }   // back after a reconnect
+                // Owners (firmware 1.4+): find out whose logger this is before showing the pages.
+                Thread {
+                    val o = bleSync("GET", "/api/owner.json")?.let { r ->
+                        if (r.first == 200) runCatching { JSONObject(String(r.second)) }.getOrNull() else null
+                    }
+                    runOnUiThread {
+                        noteOwner(o)
+                        if (o != null && o.optString("you") == "unclaimed" && o.optBoolean("claim_open")) askClaim(o)
+                        else { showWeb(); syncInBackground() }
+                    }
+                }.start()
             }
             is LoggerBle.State.Connecting -> statusText?.text = "Connecting to ${s.name}…"
             is LoggerBle.State.Reconnecting -> statusText?.text = "Reconnecting to ${s.name}…"
@@ -168,6 +185,50 @@ class MainActivity : AppCompatActivity() {
                 else if (webView == null) startScanIfPermitted()
             }
         }
+    }
+
+    /** Owner object from the logger (null = firmware before owners: everything as before). */
+    private fun noteOwner(o: JSONObject?) {
+        val wasViewOnly = viewOnly
+        viewOnly = o?.optString("you") == "other"
+        if (o != null) PhoneId.noteOwner(this, o.optString("id"), o.optString("you"))
+        if (wasViewOnly && !viewOnly && connected) syncInBackground()   // just became an owner
+    }
+
+    /** A new logger: offer to make this phone its owner (only while its claim window is open). */
+    private fun askClaim(o: JSONObject) {
+        val name = o.optString("name", "this logger")
+        AlertDialog.Builder(this)
+            .setTitle("Make this phone the owner?")
+            .setMessage("$name has no owner yet. Owner phones can copy its flights, delete them and change its settings; " +
+                "other phones can only look.\n\nYou can add up to 3 more phones later (Settings > Owner).")
+            .setCancelable(false)
+            .setPositiveButton("Make me the owner") { _, _ ->
+                Thread {
+                    val r = bleSync("POST", "/api/owner/claim")
+                    val j = r?.let { runCatching { JSONObject(String(it.second)) }.getOrNull() }
+                    runOnUiThread {
+                        if (r?.first == 200) { noteOwner(j); toast("This phone now owns $name") }
+                        else toast("Not claimed: ${j?.optString("error") ?: "no answer"}")
+                        showWeb(); syncInBackground()
+                    }
+                }.start()
+            }
+            .setNegativeButton("Not now") { _, _ -> showWeb(); syncInBackground() }
+            .show()
+    }
+
+    /** Tapped a logger in the list: someone else's asks first. */
+    private fun tapLogger(d: LoggerBle.Discovered) {
+        val mine = PhoneId.mine(this, d)
+        if (d.claimed && !mine) {
+            AlertDialog.Builder(this)
+                .setTitle("Not your logger")
+                .setMessage("${d.name} belongs to someone else. You can look at its flights, but nothing is copied to this phone and nothing can be changed.\n\nConnect anyway?")
+                .setPositiveButton("Connect") { _, _ -> ble.connect(d) }
+                .setNegativeButton("Cancel", null)
+                .show()
+        } else ble.connect(d)
     }
 
     // ── Permissions ─────────────────────────────────────────────────
@@ -187,7 +248,11 @@ class MainActivity : AppCompatActivity() {
         // Connect straight away to the logger used last time, if it was close enough then.
         val prefs = getSharedPreferences("scanner", MODE_PRIVATE)
         val addr = prefs.getString("lastAddr", null)
-        if (addr != null && !autoTried) { autoTried = true; ble.fastConnect("JetTrace-Logger", addr) }
+        // Only to a logger this phone owns (or one whose firmware has no owners): never
+        // straight into someone else's, or a new one that hasn't been claimed yet.
+        val lastId = prefs.getString("lastId", null)
+        val ok = lastId == null || PhoneId.owned(this).contains(lastId)
+        if (addr != null && ok && !autoTried) { autoTried = true; ble.fastConnect(prefs.getString("lastName", null) ?: "your logger", addr) }
     }
     private var autoTried = false
 
@@ -214,7 +279,7 @@ class MainActivity : AppCompatActivity() {
         val list = ListView(this)
         listAdapter = LoggerAdapter()
         list.adapter = listAdapter
-        list.setOnItemClickListener { _, _, i, _ -> listAdapter?.item(i)?.let { ble.connect(it) } }
+        list.setOnItemClickListener { _, _, i, _ -> listAdapter?.item(i)?.let { tapLogger(it) } }
         col.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         col.addView(Button(this).apply {
             text = "View flights on this phone (${store.count()})"
@@ -260,18 +325,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Loggers nearby: this phone's own first, then the rest (someone else's greyed). */
     inner class LoggerAdapter : BaseAdapter() {
-        private var items: List<LoggerBle.Discovered> = emptyList()
-        fun submit(l: List<LoggerBle.Discovered>) { items = l; notifyDataSetChanged() }
-        fun item(i: Int) = items.getOrNull(i)
-        override fun getCount() = items.size
-        override fun getItem(i: Int) = items[i]
+        private var rows: List<Any> = emptyList()      // String = section header, Discovered = a logger
+        fun submit(l: List<LoggerBle.Discovered>) {
+            val (mine, rest) = l.partition { PhoneId.mine(this@MainActivity, it) }
+            rows = (if (mine.isNotEmpty()) listOf<Any>("Your loggers") + mine else emptyList()) +
+                   (if (rest.isNotEmpty()) listOf<Any>(if (mine.isNotEmpty()) "Other loggers nearby" else "Loggers nearby") + rest else emptyList())
+            notifyDataSetChanged()
+        }
+        fun item(i: Int) = rows.getOrNull(i) as? LoggerBle.Discovered
+        override fun getCount() = rows.size
+        override fun getItem(i: Int) = rows[i]
         override fun getItemId(i: Int) = i.toLong()
+        override fun isEnabled(i: Int) = rows.getOrNull(i) is LoggerBle.Discovered
+        override fun areAllItemsEnabled() = false
+        override fun getViewTypeCount() = 2
+        override fun getItemViewType(i: Int) = if (rows[i] is String) 0 else 1
         override fun getView(i: Int, convert: View?, parent: ViewGroup?): View {
-            val d = items[i]
+            val r = rows[i]
+            if (r is String) return (convert as? TextView ?: TextView(this@MainActivity)).apply {
+                text = r; textSize = 13f; alpha = 0.7f; setPadding(dp(8), dp(12), dp(8), dp(2))
+            }
+            val d = r as LoggerBle.Discovered
+            val mine = PhoneId.mine(this@MainActivity, d)
+            val note = when {
+                d.flags < 0 -> ""                                         // firmware before owners
+                mine -> if (d.ecuOn) "Yours · plugged in" else "Yours"
+                d.claimed -> "Someone else's · look only"
+                else -> "New · no owner yet" + (if (d.ecuOn) " · plugged in" else "")
+            }
             return (convert as? TextView ?: TextView(this@MainActivity)).apply {
-                text = "${d.name}    ${LoggerBle.signalWord(d.rssi)} (${d.rssi} dBm)"
-                textSize = 17f; setPadding(dp(8), dp(14), dp(8), dp(14))
+                text = "${d.name}    ${LoggerBle.signalWord(d.rssi)} (${d.rssi} dBm)" + (if (note.isNotEmpty()) "\n$note" else "")
+                textSize = 17f; setPadding(dp(8), dp(12), dp(8), dp(12))
+                alpha = if (d.claimed && !mine) 0.5f else 1f
             }
         }
     }
@@ -393,6 +480,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 val code = if (r.code == 0) 200 else r.code
                 var out = r.body
+                // Owner object on its way past (status, owner page, claim/remove/release).
+                if (code == 200 && (path == "/api/status.json" || path.startsWith("/api/owner"))) runCatching {
+                    val j = JSONObject(String(r.body))
+                    val o = if (path == "/api/status.json") j.optJSONObject("owner") else j
+                    if (o != null) runOnUiThread { noteOwner(o) }
+                }
+                if (viewOnly) { resolveJs(id, code, r.contentType.ifEmpty { "application/json" }, out); return@request }
                 if (code == 200) runCatching {
                     when {
                         m == "GET" && path == "/api/flights.json" -> {
@@ -503,7 +597,7 @@ class MainActivity : AppCompatActivity() {
     fun goHome() = showHome()
 
     private fun syncInBackground() {
-        if (syncing || updates.busy) return
+        if (syncing || updates.busy || viewOnly) return
         syncing = true
         Thread {
             try {
@@ -634,9 +728,11 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread { toast("Reading the backup…") }
         val r = runCatching { contentResolver.openInputStream(uri)!!.use { backups.restore(it) } }
             .getOrElse { Backups.RestoreResult(false, "Could not read that file: ${it.message}") }
+        val tookOwner = r.ok && PhoneId.restore(this, r.phone)
         runOnUiThread {
             AlertDialog.Builder(this).setTitle(if (r.ok) "Restore backup" else "Restore failed")
-                .setMessage(r.message).setPositiveButton("OK", null).show()
+                .setMessage(r.message + if (tookOwner) "\n\nThis phone now owns the same loggers as the phone that made the backup." else "")
+                .setPositiveButton("OK", null).show()
             webView?.evaluateJavascript("if(window.reloadAll)reloadAll()", null)
             pageRefresh()
         }
@@ -716,11 +812,13 @@ class MainActivity : AppCompatActivity() {
             drive.signOut(); refreshDrive(); webView?.evaluateJavascript("if(tab==='settings')render()", null)
         }
         @JavascriptInterface fun home() = runOnUiThread { showHome() }
+        @JavascriptInterface fun ownerChanged(json: String) = runOnUiThread { noteOwner(runCatching { JSONObject(json) }.getOrNull()) }
         @JavascriptInterface fun appVersion(): String = updates.versionName()
         /** "play" in the Google Play build (Play updates the app), else "github". */
         @JavascriptInterface fun appStore(): String = if (BuildConfig.SELF_UPDATE) "github" else "play"
         @JavascriptInterface fun checkAppUpdate() = runOnUiThread { updates.checkApp(true) }
         @JavascriptInterface fun firmwareReleases() = updates.firmwareList()
+        @JavascriptInterface fun firmwareReleasesTest() = updates.firmwareList(test = true)
         @JavascriptInterface fun installFirmware(tag: String, board: String) {
             if (!connected) { runOnUiThread { toast("Connect to the logger first.") }; return }
             updates.installFirmware(tag, board)

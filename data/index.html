@@ -82,6 +82,9 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 #helpbtn{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;
   border:1.5px solid rgba(255,255,255,.75);background:rgba(255,255,255,.14);color:#fff;font:700 18px/1 inherit;cursor:pointer}
 #helpbtn:active{background:rgba(255,255,255,.3)}
+#logbtn{display:none;position:absolute;right:54px;top:50%;transform:translateY(-50%);height:34px;padding:0 12px;border-radius:17px;
+  border:1.5px solid rgba(255,255,255,.75);background:rgba(255,255,255,.14);color:#fff;font:600 13px/1 inherit;cursor:pointer}
+#logbtn:active{background:rgba(255,255,255,.3)}
 .help{line-height:1.5}
 .help h3{font-size:16px;margin:18px 0 6px;color:var(--accent)}
 .help p{margin:6px 0}
@@ -101,6 +104,8 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .led.r{background:#ef4444;color:#ef4444}.led.y{background:#facc15;color:#facc15}.led.g{background:#22c55e;color:#22c55e}
 .led.fl{animation:ledf 1s steps(1) infinite}.led.ff{animation:ledf .25s steps(1) infinite}
 @keyframes ledf{50%{opacity:.15}}
+.led.bl{animation:ledb 1.5s steps(1) infinite}@keyframes ledb{0%{opacity:1}8%{opacity:.15}16%{opacity:1}24%{opacity:.15}}
+.led.a1{animation:ledf .8s steps(1) infinite}.led.a2{animation:ledf .8s steps(1) infinite -.4s}
 .helplink{display:block;margin:6px auto 14px;border:0;background:none;color:var(--ink2);font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer}
 .note{font-size:12.5px;color:var(--ink2);margin-top:8px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px}
@@ -130,7 +135,7 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .tile{background:var(--card);border-radius:14px;overflow:hidden;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.12);
   border-top:4px solid var(--hc);display:flex;flex-direction:column}
 .tile:active{filter:brightness(.95)}
-.tile .hphoto{margin:0;aspect-ratio:4/3;border-radius:0}
+.tile .hphoto{margin:0;aspect-ratio:16/9;border-radius:0}   /* same shape as the photos (16:9), so nothing is cut off */
 .tile .hphoto .tag{font-size:13px;left:6px;bottom:6px;padding:2px 8px;max-width:calc(100% - 12px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile .hphoto.ph .ini{font-size:40px}
 .tile .tb{padding:8px 9px 9px}
@@ -139,6 +144,18 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .tile .bar{height:6px;margin:5px 0 0;border-radius:3px;overflow:hidden;background:color-mix(in srgb,var(--ink2) 22%,transparent)}
 .tile .bar div{height:100%;background:var(--svc,var(--good))}
 .tile .pill{font-size:11px;padding:1px 7px;margin:5px 4px 0 0}
+/* Flag strip across a Fleet tile / model card: red = check before the next flight, yellow = note. */
+.fstrip{margin:8px 0 0;padding:7px 9px;border-radius:9px;font-size:12.5px;line-height:1.3;cursor:pointer;color:#fff}
+.fstrip.chk{background:#dc2626;color:#fff} .fstrip.note{background:#fde047;color:#b91c1c;font-weight:600}
+.fstrip span{opacity:.85;white-space:nowrap} .fstrip.big{font-size:15px;padding:10px 12px}
+/* Flashes until "Seen it" (red faster than yellow): the fill and a ring pulse, so the writing stays readable. */
+@keyframes fflash{0%,100%{box-shadow:0 0 0 0 var(--glow)}50%{box-shadow:0 0 0 5px var(--glow);background:var(--alt)}}
+.fstrip.flash{animation:fflash 1.6s ease-in-out infinite}.fstrip.flash.chk{animation-duration:.9s}
+.fstrip.chk{--glow:#f87171;--alt:#991b1b}.fstrip.note{--glow:#dc2626;--alt:#fef9c3}
+
+.tcard{margin:6px 0 14px;padding:9px 11px;border-radius:10px;border-left:4px solid var(--hc,var(--accent));background:var(--bg);font-size:14px}
+.tcard.chk{border-left-color:var(--bad)} .tcard.note{border-left-color:var(--warn)}
+.fbox{margin:10px 0 4px}.fbox .fl{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
 .hedit{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
 .hedit:first-of-type{border-top:0}
 .thumb{width:100%;max-width:320px;aspect-ratio:16/9;border-radius:10px;background:center/cover no-repeat var(--bg);
@@ -157,6 +174,7 @@ input[type=date]{display:block;min-width:0;max-width:100%;-webkit-appearance:non
 <body>
 <header>
   <h1>JetTrace RC</h1>
+  <button id="logbtn" title="Back to the list of loggers" onclick="AndroidApp.home()">Loggers</button>
   <button id="helpbtn" title="Help with this page" aria-label="Help with this page" onclick="openHelp(ctxHelpTopic())">?</button>
   <div id="status">Connecting…</div>
   <div id="progress"><div></div></div>
@@ -217,6 +235,9 @@ const post=(path,params)=>api(path+(params?"?"+new URLSearchParams(params):""),{
 // How the page is reaching the data: the logger over WiFi or Bluetooth, or (in the phone
 // app, with the logger switched off) the copies of the flights kept on the phone.
 const IN_APP=!!window.AndroidApp;
+// In the phone app: a Loggers button in the header, back to the list (to pick another logger).
+if(IN_APP&&AndroidApp.home){document.getElementById("logbtn").style.display="block";
+  document.querySelector("header").style.paddingRight="150px";}   // keep the title and status clear of both buttons
 // Logger battery (battery build only). The % is a rough guide from a typical 1S LiPo
 // resting-voltage curve, not a measurement of charge.
 const LIPO_CURVE=[[3300,0],[3500,5],[3600,12],[3700,30],[3800,50],[3900,65],[4000,78],[4100,90],[4200,100]];
@@ -228,6 +249,9 @@ function battText(s){const p=s&&s.power;if(!p||!(p.battery_mv>0))return "";
   return `battery ${(p.battery_mv/1000).toFixed(2)} V (~${battPct(p.battery_mv)}%)${p.low?" LOW":""}${c}`;}
 function viaText(v){return v==="ble"?"Bluetooth":v==="phone"?"Copies on this phone":v==="demo"?"demo":"WiFi";}
 function heliName(serial){return helis[serial]||("ECU "+serial);}
+// Owners (firmware 1.4+): status.owner.you is "owner", "other" (someone else's logger: look only)
+// or "unclaimed". Older firmware has no owner object: everything allowed, as before.
+function viewOnly(s){s=s||status;return !!(s&&s.owner&&s.owner.you==="other");}
 // One colour per heli (by ECU serial, in sorted order), used on its chips, cards and list rows.
 const HELI_COLOURS=["#2563eb","#ea580c","#7c3aed","#0d9488","#db2777","#16a34a","#ca8a04","#0891b2"];
 // Service hours: engine total from the ECU (latest flight) minus the total at the last service.
@@ -270,7 +294,8 @@ function bySerial(){
 }
 function missedFlights(list){let n=0;for(let i=1;i<list.length;i++){const d=list[i].runs_ok-list[i-1].runs_ok;if(d>1)n+=d-1;}return n;}
 
-// Trend flags: value outside mean ± 2σ of the previous TREND_WINDOW flights.
+// Trend flags: value outside mean ± 2σ of the previous TREND_WINDOW flights = a "note";
+// outside ± 3σ = "check" (look before the next flight).
 function trendSeries(list,key){
   const inFlight=(METRICS.find(m=>m[0]===key)||[])[4];
   const pts=list.filter(f=>!inFlight||flew(f)).map(f=>({f,v:(f.last_run||{})[key]})).filter(p=>p.v!=null&&p.v>=0);
@@ -281,15 +306,52 @@ function trendSeries(list,key){
       const sd=Math.sqrt(prev.reduce((a,b)=>a+(b-m)*(b-m),0)/(prev.length-1));
       pts[i].m=m;pts[i].lo=m-2*sd;pts[i].hi=m+2*sd;
       pts[i].flag=pts[i].v<pts[i].lo||pts[i].v>pts[i].hi;
+      if(pts[i].flag)pts[i].level=(pts[i].v<m-3*sd||pts[i].v>m+3*sd)?"check":"note";
     }
   }
   return pts;
 }
+// A flight's trend flags: [{key,label,unit,dp,v,lo,hi,level}], checks first.
 function flagsFor(f,list){
   const out=[];
-  for(const [k,label] of METRICS){const p=trendSeries(list,k).find(p=>p.f===f);if(p&&p.flag)out.push(label);}
+  for(const [k,label,unit,dp] of METRICS){const p=trendSeries(list,k).find(p=>p.f===f);
+    if(p&&p.flag)out.push({key:k,label,unit,dp,v:p.v,lo:p.lo,hi:p.hi,level:p.level});}
+  out.sort((a,b)=>(a.level==="check"?0:1)-(b.level==="check"?0:1));
   return out;
 }
+// Plain words for a flag: "Start time 60 s (usual 38–58 s)".
+const SHORT={mean_flight_pump_v:"Pump voltage",start_s:"Start time",peak_start_egt_c:"Start EGT",mean_flight_egt_c:"Mean EGT",
+  max_egt_c:"Max EGT",mean_flight_rpm:"Mean RPM",min_flight_rpm:"Lowest RPM",min_start_batt_v:"Start battery"};
+function fmtV(v,dp,unit){const n=dp?v.toFixed(dp):Math.round(v).toLocaleString();return unit==="°C"?n+" °C":n+" "+unit;}
+function flagText(x,short){const lo=Math.max(0,x.lo),dp=x.dp;
+  return `${short?SHORT[x.key]||x.label:x.label} ${fmtV(x.v,dp,x.unit)} (usual ${dp?lo.toFixed(dp):Math.round(lo).toLocaleString()}–${fmtV(x.hi,dp,x.unit)})`;}
+// "Seen it": flags the pilot has looked at stop showing on the Fleet page (they stay on the
+// trend charts and in the flight list). Kept on this phone / in this browser.
+let seen={};try{seen=JSON.parse(localStorage.getItem("jcl.seen")||"{}");}catch(e){}
+const isSeen=(fk,mk)=>(seen[fk]||[]).includes(mk);
+function saveSeen(){try{localStorage.setItem("jcl.seen",JSON.stringify(seen));}catch(e){}render();}
+function markSeen(fk,mk){(seen[fk]=seen[fk]||[]).includes(mk)||seen[fk].push(mk);saveSeen();}
+function unmarkSeen(fk,mk){seen[fk]=(seen[fk]||[]).filter(k=>k!==mk);if(!seen[fk].length)delete seen[fk];saveSeen();}
+// Open a model's trends at one chart with one flight picked (its card under the chart).
+let trendPick=null;   // {key: metric, fk: flight key}
+function showTrend(serial,metric,fk){
+  trendSerial=serial;if(flt.heli!=="all"&&flt.heli!==serial){flt.heli=serial;saveFilter();}
+  trendPick={key:metric,fk};tab="trends";detailKey=null;fleetSerial=null;render();
+  setTimeout(()=>{const el=$("#t-"+metric);if(!el)return;   // the chart just below the page header
+    const hdr=document.querySelector("header"), y=el.parentElement.getBoundingClientRect().top+window.scrollY-(hdr?hdr.offsetHeight:0)-8;
+    window.scrollTo(0,Math.max(0,y));},0);
+}
+// The coloured strip on a Fleet tile / model page: the latest flight's unseen flags.
+function flagStrip(s,last,flags,big){
+  const open=flags.filter(x=>!isSeen(last.key,x.key));
+  if(!open.length)return "";
+  const x=open[0], chk=x.level==="check";
+  return `<div class="fstrip flash ${chk?"chk":"note"}${big?" big":""}" onclick="event.stopPropagation();showTrend('${esc(s)}','${x.key}','${esc(last.key)}')">
+    <b>${chk?"⚠ Check":"Note"}:</b> ${esc(flagText(x,true))}${open.length>1?` <span>+${open.length-1} more</span>`:""}</div>`;
+}
+// Flag pills in the flight list: tapping one opens the trend chart first (Open flight is on its card).
+function flagPills(f,flags){return flags.map(x=>`<span class="pill ${x.level==="check"?"bad":"warn"}" style="cursor:pointer"
+  onclick="event.stopPropagation();showTrend('${esc(f.serial)}','${x.key}','${esc(f.key)}')">${esc(flagText(x,true))} ›</span>`).join("");}
 
 // ---------------------------------------------------------------- flight filters
 // Flights tab filters. Heli and date also apply to the Trends tab; the CSV export on the
@@ -439,6 +501,10 @@ function drawChart(canvas,opt){
     c.stroke();c.setLineDash([]);c.globalAlpha=1;
     if(opt.points)s.y.forEach((v,i)=>{if(v==null)return;c.fillStyle=s.color;c.beginPath();c.arc(X(xs[i]),Y(v),3,0,7);c.fill();});}
   for(const m of opt.marks||[]){const s=opt.series[0];c.strokeStyle=m.color;c.lineWidth=2;c.beginPath();c.arc(X(xs[m.i]),Y(s.y[m.i]),6,0,7);c.stroke();}
+  if(opt.pick){const s=opt.series[0],i=opt.pick.i,px=X(xs[i]),py=Y(s.y[i]);   // the flight shown in the card below
+    c.save();c.strokeStyle=opt.pick.color;c.globalAlpha=.45;c.lineWidth=1.5;c.setLineDash([4,4]);c.beginPath();c.moveTo(px,T);c.lineTo(px,T+ph);c.stroke();c.restore();
+    c.fillStyle=opt.pick.color;c.beginPath();c.arc(px,py,11,0,7);c.fill();
+    c.strokeStyle=css("--card");c.lineWidth=3;c.beginPath();c.arc(px,py,11,0,7);c.stroke();}
   canvas._map={xmin,xmax,L,pw,T,ph};   // for the tap/drag cursor
 }
 function chartBlock(title,id){return `<div class="chart"><div class="t">${esc(title)}<span id="${id}-v"></span></div><canvas id="${id}"></canvas></div>`;}
@@ -515,7 +581,7 @@ function fleetView(){
     return `<div class="tile" style="--hc:${heliColour(s)};${sv?`--svc:${sv.colour}`:""}" onclick="openModel('${esc(s)}')">
       ${photoHtml(s,false)}<div class="tb">${hrs}
       ${sv&&sv.frac>=1?`<span class="pill bad">Service due</span>`:""}
-      ${flags.map(x=>`<span class="pill bad">${esc(x)}</span>`).join("")}</div></div>`;}).join("")}</div>`;
+      ${flagStrip(s,last,flags,false)}</div></div>`;}).join("")}</div>`;
 }
 function openModel(s){fleetSerial=s;tab="fleet";render();window.scrollTo(0,0);try{history.pushState({model:s},"");}catch(e){}}
 function closeModel(){fleetSerial=null;render();}
@@ -539,8 +605,8 @@ function modelView(s,list){
           ${sv.iv?`<div class="bar"><div style="width:${Math.min(100,sv.frac*100)}%"></div></div>`:""}
           <div class="sub">${sv.frac>=1?"<b>Service due</b> · ":sv.frac>=0.8?"Service due soon · ":""}Serviced at ${sv.at.toFixed(1)} h${sv.date?" on "+esc(new Date(sv.date+"T00:00:00").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})):""}</div></div>`
         :`<div class="svc" style="--svc:var(--ink2)" onclick="tab='settings';render()"><div class="top"><span class="k">Since last service</span><span class="linkbtn">Set service hours ›</span></div></div>`}
-      <div>${flags.map(x=>`<span class="pill bad">${esc(x)}</span>`).join("")}
-        ${missed?`<span class="pill warn">${missed} flight${missed>1?"s":""} not captured</span>`:""}
+      ${flagStrip(s,last,flags,true)}
+      <div>${missed?`<span class="pill warn">${missed} flight${missed>1?"s":""} not captured</span>`:""}
         ${helis[s]?"":`<span class="pill">Tap Settings to name this model</span>`}
         <span class="pill">${list.length} stored</span></div>
       <div class="btns"><button class="btn primary" onclick="openFlight('${esc(last.key)}')">Last flight ›</button>
@@ -595,7 +661,7 @@ function flightItem(f,g){
         <div class="sub">${esc(whenText(f))}</div>
         <div>${isAbnormal(f)?`<span class="pill bad">${esc(OFFS[f.off_condition]||"Off "+f.off_condition)}</span>`:""}
           ${hadFailsafe(f)?`<span class="pill warn">failsafe ×${f.failsafe_count}</span>`:""}
-          ${flags.length?`<span class="pill bad">${flags.length} trend flag${flags.length>1?"s":""}</span>`:""}
+          ${flagPills(f,flags)}
           ${f.log_status!=="full"?`<span class="pill warn">no log</span>`:""}</div></div>
       <div style="text-align:right"><div><b>${mmss(runSecs(f))}</b></div><div class="sub">${f.last_run.max_egt_c} °C max</div></div>
     </div>`;
@@ -637,21 +703,24 @@ function closeFlight(){detailKey=null;render();}
 async function showFlight(key){
   const f=flights.find(x=>x.key===key); if(!f){detailKey=null;render();return;}
   const lr=f.last_run, list=bySerial()[f.serial], flags=flagsFor(f,list);
+  // The flagged figure's own box is outlined in the flag's colour.
+  const hl=k=>{const x=flags.find(x=>x.key===k);return x?` style="box-shadow:inset 0 0 0 2.5px var(--${x.level==="check"?"bad":"warn"})"`:"";};
   const sess=f.session_values_valid;
   $("#view").innerHTML=`<button class="back" onclick="closeFlight()">‹ All flights</button>
   <div class="card heli" style="--hc:${heliColour(f.serial)}">
     <div class="row"><h2>${esc(heliName(f.serial))} · run ${f.runs_ok}</h2><span class="sub">ECU ${esc(f.serial)}</span></div>
     <div class="sub">${esc(whenText(f))}${f.time_source==="back_calculated"?"":" · times not available for this download"}</div>
-    <div>${flags.map(x=>`<span class="pill bad">${esc(x)}</span>`).join("")}</div>
+    ${flags.map(x=>`<div class="fstrip big ${isSeen(f.key,x.key)?"":"flash "}${x.level==="check"?"chk":"note"}" onclick="showTrend('${esc(f.serial)}','${x.key}','${esc(f.key)}')">
+      <b>${x.level==="check"?"⚠ Check before the next flight":"Note: outside the usual range"}</b><br>${esc(flagText(x,false))} <span>· Trend ›</span></div>`).join("")}
     <div class="grid">
       <div class="kv"><div class="k">Run time</div><div class="v">${mmss(runSecs(f))}</div></div>
-      <div class="kv"><div class="k">Start, ignition to run</div><div class="v">${lr.start_s>=0?lr.start_s+" s":"–"}</div></div>
-      <div class="kv"><div class="k">Peak EGT, start</div><div class="v">${lr.peak_start_egt_c} °C</div></div>
-      <div class="kv"><div class="k">Max EGT, flight</div><div class="v">${flew(f)?lr.max_egt_c+" °C":"– ground run"}</div></div>
-      <div class="kv"><div class="k">Mean RPM, flight</div><div class="v">${flew(f)?Math.round(lr.mean_flight_rpm).toLocaleString():"–"}</div></div>
-      <div class="kv"><div class="k">Lowest RPM, flight</div><div class="v">${flew(f)?lr.min_flight_rpm.toLocaleString():"–"}</div></div>
-      <div class="kv"><div class="k">Mean pump, flight</div><div class="v">${flew(f)?lr.mean_flight_pump_v.toFixed(3)+" V":"–"}</div></div>
-      <div class="kv"><div class="k">Lowest battery, start</div><div class="v">${lr.min_start_batt_v.toFixed(2)} V</div></div>
+      <div class="kv"${hl("start_s")}><div class="k">Start, ignition to run</div><div class="v">${lr.start_s>=0?lr.start_s+" s":"–"}</div></div>
+      <div class="kv"${hl("peak_start_egt_c")}><div class="k">Peak EGT, start</div><div class="v">${lr.peak_start_egt_c} °C</div></div>
+      <div class="kv"${hl("max_egt_c")}><div class="k">Max EGT, flight</div><div class="v">${flew(f)?lr.max_egt_c+" °C":"– ground run"}</div></div>
+      <div class="kv"${hl("mean_flight_rpm")}><div class="k">Mean RPM, flight</div><div class="v">${flew(f)?Math.round(lr.mean_flight_rpm).toLocaleString():"–"}</div></div>
+      <div class="kv"${hl("min_flight_rpm")}><div class="k">Lowest RPM, flight</div><div class="v">${flew(f)?lr.min_flight_rpm.toLocaleString():"–"}</div></div>
+      <div class="kv"${hl("mean_flight_pump_v")}><div class="k">Mean pump, flight</div><div class="v">${flew(f)?lr.mean_flight_pump_v.toFixed(3)+" V":"–"}</div></div>
+      <div class="kv"${hl("min_start_batt_v")}><div class="k">Lowest battery, start</div><div class="v">${lr.min_start_batt_v.toFixed(2)} V</div></div>
       <div class="kv"><div class="k">Shutdown</div><div class="v" style="font-size:14px">${sess?esc(OFFS[f.off_condition]||f.off_condition):"–"}</div></div>
       <div class="kv"><div class="k">Failsafes</div><div class="v">${sess?f.failsafe_count+(f.failsafe_count?" ("+f.failsafe_time_s+" s)":""):"–"}</div></div>
       <div class="kv"><div class="k">Engine total</div><div class="v">${hours(f.total_run_time_s)}</div></div>
@@ -662,7 +731,7 @@ async function showFlight(key){
   <div class="card s-teal" id="charts"><div class="sub">Loading log…</div></div>
   <div class="card"><div class="btns">
     <button class="btn primary" onclick="exportFlightReport('${esc(key)}')">Flight report (Excel)</button>
-    <button class="btn danger" onclick="deleteFlight('${esc(key)}')">Delete</button></div></div>`;
+    ${viewOnly()?"":`<button class="btn danger" onclick="deleteFlight('${esc(key)}')">Delete</button>`}</div></div>`;
   flightCharts($("#charts"),f,"c");
 }
 
@@ -729,12 +798,25 @@ function trendsView(){
     <div class="btns"><button class="btn" onclick="openFlight('${esc(list[0].key)}')">Open flight details</button></div></div>
     <div class="card" id="tf-charts"><div class="sub">Loading log…</div></div>`;
   return `<div class="card heli" style="--hc:${heliColour(trendSerial)}">${pickSel}
-    <div class="note">${list.length} flight${list.length>1?"s":""} shown. The shaded band is the mean ± 2σ of the previous ${TREND_WINDOW} flights; circled points fall outside it.
+    <div class="note">${list.length} flight${list.length>1?"s":""} shown. The shaded band is the usual range (mean ± 2σ of the previous ${TREND_WINDOW} flights). Circled points are outside it: amber = note, red = check (beyond ± 3σ).
     ${list.length<TREND_MIN+1?` Flags start once ${TREND_MIN+1} flights are shown.`:""}</div></div>
-    <div class="card s-teal">${METRICS.map(([key,label])=>chartBlock(label,"t-"+key)).join("")}
-    <div class="note">X axis: the ECU's run count, so gaps show flights that were not downloaded. Ground runs (no time at flight throttle) appear in the start charts only. Tap a point to open that flight.</div></div>
+    <div class="card s-teal">${METRICS.map(([key,label])=>chartBlock(label,"t-"+key)+`<div id="tc-${key}"></div>`).join("")}
+    <div class="note">X axis: the ECU's run count, so gaps show flights that were not downloaded. Ground runs (no time at flight throttle) appear in the start charts only. Tap a point to pick it; tap a circled point for its card./div></div>
     <div class="card"><div class="btns"><button class="btn primary" onclick="exportTrends()">Trends workbook, all models (Excel)</button></div>
     <div class="note">A sheet per model with every flight's measures, the usual range and the flags, and Excel charts.</div></div>`;
+}
+// The card under a trend chart for the picked flight: value, usual range, and what to do.
+function trendCard(key,pts){
+  document.querySelectorAll("[id^=tc-]").forEach(e=>{e.innerHTML="";});
+  const el=$("#tc-"+key), p=pts.find(p=>p.f.key===trendPick.fk), m=METRICS.find(m=>m[0]===key);
+  if(!el||!p||!m||!p.flag)return;   // in range: the chart's readout already says run and value
+  const [,label,unit,dp]=m, lvl=p.level;
+  el.innerHTML=`<div class="tcard ${lvl==="check"?"chk":lvl==="note"?"note":""}" style="--hc:${heliColour(p.f.serial)}">
+    <div><b>${lvl==="check"?"⚠ Check before the next flight":lvl==="note"?"Note: outside the usual range":"Within the usual range"}</b></div>
+    <div>${esc(label)}: <b>${fmtV(p.v,dp,unit)}</b>${p.lo!=null?` · usual ${dp?Math.max(0,p.lo).toFixed(dp):Math.round(Math.max(0,p.lo)).toLocaleString()}–${fmtV(p.hi,dp,unit)}`:" · no usual range yet"}</div>
+    <div class="sub">Run ${p.f.runs_ok} · ${esc(whenText(p.f))}</div>
+    <div class="btns"><button class="btn primary" onclick="openFlight('${esc(p.f.key)}')">Open flight</button>
+      ${p.flag&&!isSeen(p.f.key,key)?`<button class="btn" onclick="markSeen('${esc(p.f.key)}','${key}')">Seen it</button>`:p.flag?`<button class="btn" onclick="unmarkSeen('${esc(p.f.key)}','${key}')">Not seen (undo)</button>`:""}</div></div>`;
 }
 function drawTrends(){
   const list=trendList();
@@ -743,13 +825,16 @@ function drawTrends(){
     const pts=trendSeries(list,key), cv=$("#t-"+key); if(!cv) continue;
     if(!pts.length){cv.outerHTML=`<div class="note">No flights yet - only ground runs, which are left out of the in-flight charts.</div>`;continue;}
     const x=pts.map(p=>p.f.runs_ok);
-    drawChart(cv,{x,points:true,series:[{y:pts.map(p=>p.v),color:css("--accent")}],
+    const paint=()=>{const pi=trendPick&&trendPick.key===key?pts.findIndex(p=>p.f.key===trendPick.fk):-1;
+    drawChart(cv,{x,points:true,pick:pi>=0?{i:pi,color:css(pts[pi].flag?(pts[pi].level==="check"?"--bad":"--warn"):"--accent")}:null,series:[{y:pts.map(p=>p.v),color:css("--accent")}],
       band:{lo:pts.map(p=>p.lo??null),hi:pts.map(p=>p.hi??null)},
-      marks:pts.map((p,i)=>p.flag?{i,color:css("--bad")}:null).filter(Boolean),
-      yfmt:v=>v.toFixed(dp),ystep:Math.pow(10,-dp),xfmt:v=>Math.round(v),xstep:1});
+      marks:pts.map((p,i)=>p.flag?{i,color:css(p.level==="check"?"--bad":"--warn")}:null).filter(Boolean),
+      yfmt:v=>v.toFixed(dp),ystep:Math.pow(10,-dp),xfmt:v=>Math.round(v),xstep:1});};
+    paint();cv._paint=paint;
     cv.style.cursor="pointer";
     cv.onclick=e=>{const r=cv.getBoundingClientRect(),L=46,pw=r.width-54,lo=x[0]===x[x.length-1]?x[0]-1:x[0],hi=x[0]===x[x.length-1]?x[0]+1:x[x.length-1];
-      openFlight(pts[nearest(x,lo+Math.min(1,Math.max(0,(e.clientX-r.left-L)/pw))*(hi-lo))].f.key);};
+      trendPick={key,fk:pts[nearest(x,lo+Math.min(1,Math.max(0,(e.clientX-r.left-L)/pw))*(hi-lo))].f.key};document.querySelectorAll("canvas[id^=t-]").forEach(c=>c._paint&&c._paint());trendCard(key,pts);};
+    if(trendPick&&trendPick.key===key)trendCard(key,pts);
     hover(cv,x,i=>`run ${pts[i].f.runs_ok} · ${pts[i].v.toFixed(dp)} ${unit}${pts[i].flag?" · outside usual range":""}`);
   }
 }
@@ -757,7 +842,7 @@ function drawTrends(){
 function settingsView(){
   const s=status||{}, serials=Object.keys(bySerial());
   const allSerials=[...new Set([...serials,...Object.keys(helis)])];
-  const canEdit=s.via!=="phone";
+  const canEdit=s.via!=="phone"&&!viewOnly(s);
   return `<div class="card s-violet"><h2>Models</h2><div class="sub">Each ECU is fixed to its turbine, so its serial number identifies the model.
     Name, photo and service hours are kept on the logger${IN_APP?" and copied to this phone":""}.</div>
     ${allSerials.length?allSerials.map(sr=>{const i=heliInfo[sr]||{}, tot=engineHours(sr), ph=photos[sr];
@@ -778,9 +863,10 @@ function settingsView(){
       </div>
       ${canEdit?`<div class="btns">${tot!=null?`<button class="btn" onclick="servicedNow('${esc(sr)}')">Serviced now (${tot.toFixed(1)} h, today)</button>`:""}
         <button class="btn primary" onclick="saveService('${esc(sr)}')">Save service</button></div>`
-        :`<div class="note">Connect to the logger to change these.</div>`}
+        :`<div class="note">${viewOnly(s)?"Only the logger's owner can change these.":"Connect to the logger to change these."}</div>`}
     </div>`;}).join(""):`<div class="note">Models appear here once a flight has been downloaded.</div>`}
   </div>
+  ${ownerCard(s)}
   ${appCard()}
   ${backupCard()}
   ${updatesCard(s)}
@@ -796,17 +882,83 @@ function settingsView(){
     </div>
     <div class="note">Last download: ${esc(s.last)}</div>
     ${s.flash_free_kb!=null?`<div class="note">The logger never runs out of room: when its memory is nearly full it removes the oldest flights${IN_APP?" this phone already holds":" a phone app already holds"} (the full log and raw ECU data first, the summary last).${IN_APP?" Every flight stays on this phone.":""}</div>`:""}
-    <div class="btns"><button class="btn primary" onclick="downloadNow()">Download from ECU now</button>
+    <div class="btns">${viewOnly(s)?"":`<button class="btn primary" onclick="downloadNow()">Download from ECU now</button>`}
       <button class="btn" onclick="exportSummary()">Export all flights (CSV)</button></div>
   </div>
-  <div class="card s-blue"><h2>Home WiFi</h2><div class="sub">For viewing in a browser at home and for firmware updates from PlatformIO.
+  ${viewOnly(s)?"":`<div class="card s-blue"><h2>Home WiFi</h2><div class="sub">For viewing in a browser at home and for firmware updates from PlatformIO.
     ${s.wifi&&s.wifi.connected?`Connected to ${esc(s.wifi.ssid)}, <b>http://${esc(s.wifi.ip)}</b>`:s.wifi&&s.wifi.ssid?`Saved: ${esc(s.wifi.ssid)} (not connected)`:"Not set."}</div>
     <label for="ws">Network name</label><input id="ws" value="${esc((s.wifi&&s.wifi.ssid)||"")}" autocomplete="off">
     <label for="wp">Password</label><input id="wp" type="password" autocomplete="off">
     <div class="btns"><button class="btn" onclick="saveWifi()">Save</button>
     ${s.via!=="ble"?`<button class="btn" onclick="location.href='/ota'">Firmware update…</button>`:""}</div>
-  </div>`}`;
+  </div>`}`}`;
 }
+// The logger's name and the phones that own it (firmware 1.4+). Only owner phones can copy
+// flights, delete them or change settings; other phones can look. A new logger can be claimed
+// for 5 minutes after the model is switched on; an owner adds further phones (up to 4).
+function mmss(n){n=Math.max(0,n|0);return Math.floor(n/60)+":"+String(n%60).padStart(2,"0");}
+// A countdown that ticks every second between status updates.
+function cd(s){return `<span class="cd" data-end="${Date.now()+s*1000}">${mmss(s)}</span>`;}
+setInterval(()=>document.querySelectorAll(".cd").forEach(e=>{e.textContent=mmss((+e.dataset.end-Date.now())/1000);}),1000);
+// Owner card kept up to date with each status poll (the rest of Settings only redraws when
+// nothing is being edited), unless its own name box is being typed in.
+function refreshOwnerCard(){
+  const el=$("#ownercard"), i=$("#lname");
+  if(!el||(i&&(i===document.activeElement||i.value!==i.defaultValue)))return;
+  const h=ownerCard(status);
+  if(h)el.outerHTML=h;
+}
+function ownerCard(s){
+  const o=s&&s.owner;
+  if(!o||s.via==="phone")return "";
+  const ble=s.via==="ble", mine=o.you==="owner";
+  const nameRow=(mine||o.you==="unclaimed")?`<label for="lname">Logger name (shown in the app's list)</label>
+    <div class="row"><input id="lname" value="${esc(o.name)}" maxlength="20" placeholder="${esc(o.default_name)}">
+    <button class="btn" onclick="saveLoggerName()">Save</button></div>
+    <div class="note">Shown in the list as <b>${esc(o.advert)}</b>. With no name of your own, the model name of the ECU it last read is added.</div>`:"";
+  let body="";
+  if(o.you==="unclaimed"){
+    body=`<div class="sub"><b>${esc(o.name)}</b> has no owner yet, so any phone nearby can copy its flights and change it.
+      Make this phone its owner, and other phones can only look.</div>
+      ${ble&&IN_APP?(o.claim_open?`<div class="btns"><button class="btn primary" onclick="claimLogger()">Make this phone the owner</button></div>
+        <div class="note">Open for another ${cd(o.claim_s)}.</div>`
+        :`<div class="note">To claim it, switch the model off and on again (or press the logger's button), then come back here within 5 minutes.</div>`)
+        :`<div class="note">Claim it from the JetTrace RC app over Bluetooth.</div>`}`;
+  }else if(o.you==="other"){
+    body=`<div class="sub"><b>${esc(o.name)}</b> belongs to someone else. You can look at its flights; copying them, deleting and changing settings are only for its owner.</div>
+      ${o.invite_open&&ble&&IN_APP?`<div class="note">Its owner has opened "Add a phone" (${cd(o.invite_s)} left).</div>
+        <div class="btns"><button class="btn primary" onclick="claimLogger()">Add this phone as an owner</button></div>`
+        :`<div class="note">If it's yours, or the owner wants to share it: on an owner phone, tap <b>Add a phone</b> in Settings, then tap the button that appears here.</div>`}`;
+  }else{
+    const list=(o.owners||[]).map(p=>`<div class="row" style="margin:6px 0"><div>${esc(p.name)}${p.you?" <b>(this phone)</b>":""}
+        <span class="sub">· ${esc(p.id)}</span></div>
+      <button class="btn danger" onclick="removeOwner('${esc(p.id)}','${esc(p.name)}',${p.you?"true":"false"})">${p.you?"Leave":"Remove"}</button></div>`).join("");
+    body=`<div class="sub">${ble?"This phone is an owner of":"Owners of"} <b>${esc(o.name)}</b> (${o.count} of ${o.max} phones). Other phones can only look.</div>
+      ${list}
+      ${o.invite_open?`<div class="note"><b>Add a phone is open</b> for ${cd(o.invite_s)}. Now tap <b>Loggers</b> at the top, so this phone lets go of ${esc(o.name)} (it talks to one phone at a time); then on the other phone, connect to it and tap <b>Add this phone as an owner</b> in Settings &gt; Owner.</div>`
+        :o.count<o.max?`<div class="btns"><button class="btn" onclick="inviteOwner()">Add a phone…</button></div>`:`<div class="note">4 phones is the most; remove one to add another.</div>`}
+      <div class="btns"><button class="btn danger" onclick="releaseLogger()">Release this logger…</button></div>
+      <div class="note">Release before selling or giving the logger away. If every owner phone is lost: hold the logger's button for 10 seconds (all the lights flash), or type <b>unclaim</b> in the USB console.</div>`;
+  }
+  return `<div class="card s-teal" id="ownercard"><h2>Owner</h2>${body}${nameRow}</div>`;
+}
+async function ownerPost(path,params,done){
+  try{const o=await post(path,params);if(status)status.owner=o;if(done)toast(done);render();
+    if(window.AndroidApp&&AndroidApp.ownerChanged)AndroidApp.ownerChanged(JSON.stringify(o));}
+  catch(e){alert(e.message);}
+}
+function claimLogger(){ownerPost("/api/owner/claim",null,"This phone is now an owner");}
+function inviteOwner(){ownerPost("/api/owner/invite",null,"Add a phone: open for 2 minutes");}
+function saveLoggerName(){ownerPost("/api/owner/name",{name:$("#lname").value.trim()},"Saved - the list shows the new name next time");}
+function removeOwner(id,nm,self){
+  if(!confirm(self?"Stop being an owner of this logger? This phone can then only look at it.":`Remove ${nm} as an owner? It can then only look at this logger.`))return;
+  ownerPost("/api/owner/remove",{id},self?"This phone is no longer an owner":"Removed");
+}
+function releaseLogger(){
+  if(!confirm("Release this logger? Every owner phone is removed and its name goes back to the original; the next phone to claim it (within 5 minutes of the model being switched on) becomes its owner. Its flights stay on it."))return;
+  ownerPost("/api/owner/release",null,"Released");
+}
+
 // In the phone app: where the flights are copied to (OneDrive), from the app itself.
 function appCard(){
   if(!IN_APP)return "";
@@ -849,6 +1001,12 @@ function backupCard(){
 // "Release" action with a version number). The app fetches the list with the phone's
 // internet and sends a chosen firmware to the logger over Bluetooth (Malcolm's RXV2 flow).
 let fwRel=null, fwProg=null;
+// "Show test builds": also list the latest test firmware (the firmware-test pre-release, named
+// dev-<commit>), for trying out work in progress. Remembered on this phone.
+let fwTest=false;try{fwTest=localStorage.getItem("fwTest")==="1";}catch(e){}
+function fwCheck(){fwRel={};render();
+  if(fwTest&&AndroidApp.firmwareReleasesTest)AndroidApp.firmwareReleasesTest();else AndroidApp.firmwareReleases();}
+function setFwTest(on){fwTest=on;try{localStorage.setItem("fwTest",on?"1":"0");}catch(e){}if(fwRel)fwCheck();else render();}
 window.__fwReleases=function(r){fwRel=r;if(tab==="settings")render();};
 window.__fwProgress=function(p){fwProg=p;window.__fwBusy=!!p&&(p.phase==="download"||p.phase==="send"||p.phase==="finish");
   const el=$("#fwprog");
@@ -861,7 +1019,9 @@ function updatesCard(s){
   let appV="?";try{appV=AndroidApp.appVersion();}catch(e){}
   const ble=s.via==="ble", board=s.board||"";
   let fw="";
-  if(ble){
+  if(ble&&viewOnly(s)){
+    fw=`<div class="note">Only the logger's owner can update its firmware.</div>`;
+  }else if(ble){
     fw=`<h2 style="margin-top:14px">Logger firmware</h2><div class="sub">Running <b>${esc(s.fw||"?")}</b>${board?" ("+esc(board)+")":""}.</div>
     <div id="fwprog">${fwProgHtml()}</div>`;
     if(!board)fw+=`<div class="note">This logger's firmware is older than the update feature: install it once with PlatformIO, then updates work from here.</div>`;
@@ -869,13 +1029,15 @@ function updatesCard(s){
     else if(fwRel&&fwRel.releases){
       fw+=fwRel.releases.length?fwRel.releases.map(r=>{
         const has=r.boards.includes(board), here=r.version===s.fw;
-        return `<div class="kv" style="margin:8px 0"><div class="k">${esc(r.version)} · ${esc(r.date)}${here?" · running now":""}</div>
+        return `<div class="kv" style="margin:8px 0"><div class="k">${r.test?"<b>Test build</b> ":""}${esc(r.version)} · ${esc(r.date)}${here?" · running now":""}</div>
           <div class="note" style="white-space:pre-wrap">${esc(r.notes||"")}</div>
           ${has?`<button class="btn${here?"":" primary"}" ${window.__fwBusy?"disabled":""} onclick="installFw('${esc(r.tag)}','${esc(r.version)}')">${here?"Install again":"Install "+esc(r.version)}</button>`
                :`<div class="note">No firmware for this board in this release.</div>`}</div>`;}).join("")
         :`<div class="note">No releases published yet.</div>`;
     }else if(fwRel)fw+=`<div class="note">Checking…</div>`;
-    if(board)fw+=`<div class="btns"><button class="btn" ${window.__fwBusy?"disabled":""} onclick="fwRel={};render();AndroidApp.firmwareReleases()">${fwRel?"Check again":"Check for firmware updates"}</button></div>`;
+    if(board)fw+=`<div class="btns"><button class="btn" ${window.__fwBusy?"disabled":""} onclick="fwCheck()">${fwRel?"Check again":"Check for firmware updates"}</button></div>
+      <label class="note" style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${fwTest?"checked":""} onchange="setFwTest(this.checked)" style="width:auto">
+      Show test builds (unfinished firmware, for testing only)</label>`;
   }else{
     fw=`<div class="note">Connect to the logger to update its firmware from here.</div>`;
   }
@@ -911,9 +1073,16 @@ function consoleView(){
 function showConsole(jump){
   const pre=$("#con"); if(!pre)return;
   const atEnd=jump||pre.scrollTop+pre.clientHeight>=pre.scrollHeight-20;
+  if(jump){   // size the log so the command box sits just above the tab bar, whatever the header height
+    window.scrollTo(0,0);
+    const nav=document.querySelector("nav"), row=pre.nextElementSibling;
+    const avail=innerHeight-pre.getBoundingClientRect().top-(nav?nav.offsetHeight:0)-(row?row.offsetHeight:0)-40;
+    pre.style.height=Math.max(140,avail)+"px";
+  }
   pre.textContent=conText;
   if(atEnd)pre.scrollTop=pre.scrollHeight;
 }
+addEventListener("resize",()=>{if(tab==="console")showConsole(true);});
 async function pollConsole(){
   if(conBusy)return; conBusy=true;
   try{
@@ -1426,7 +1595,7 @@ async function exportFlightReport(key){
     for(const [k,label,unit,dp] of METRICS){
       const p=trendSeries(list,k).find(p=>p.f===f); if(!p||p.lo==null)continue;
       const fmt=v=>unit==="rpm"?Math.round(v).toLocaleString("en-GB")+" rpm":(+v).toFixed(dp)+" "+unit;
-      if(p.flag) checks.push([`${label}: ${fmt(p.v)} is ${p.v>p.hi?"above":"below"} the usual range for this model (${fmt(p.lo)} to ${fmt(p.hi)}).`,"bad"]);
+      if(p.flag) checks.push([`${p.level==="check"?"Check":"Note"} - ${label}: ${fmt(p.v)} is ${p.v>p.hi?"above":"below"} the usual range for this model (${fmt(p.lo)} to ${fmt(p.hi)}).`,"bad"]);
     }
     const ranged=METRICS.some(([k])=>{const p=trendSeries(list,k).find(p=>p.f===f);return p&&p.lo!=null;});
     if(checks.length) checks.forEach(c=>{put({v:c[0],s:c[1]});merges.push(`A${R.length}:E${R.length}`);});
@@ -1533,7 +1702,7 @@ async function exportTrends(){
 // you are on; "Back" returns to it.
 const HELP_TOPICS=[
   ["overview","Getting started"],["fleet","Fleet tab"],["model","Model page"],["flights","Flights tab"],
-  ["flight","A flight's page"],["trends","Trends tab"],["settings","Settings tab"],["console","Console tab"],
+  ["flight","A flight's page"],["trends","Trends tab"],["settings","Settings tab"],["owners","Owners: your logger and others"],["console","Console tab"],
   ["logger","The logger and its lights"],["excel","Excel downloads"],["updates","Updating the app and logger"],
   ["glossary","What the words mean"],["trouble","If something isn't working"]];
 const H=(t,body)=>`<h3>${t}</h3>${body}`;
@@ -1572,8 +1741,12 @@ ${H("The hours bar under each photo",`<ul>
 <li><b>Green</b>: plenty of time left. <b>Amber</b>: 80 % of the interval used, plan a service. <b>Red</b> with a <b>Service due</b> label: the interval has been reached.</li>
 <li>If you entered the service hours but no interval, it shows the hours since service with no bar.</li>
 <li><b>Engine total</b> - shown instead when no service details have been entered. This is the ECU's own total run time for the turbine.</li></ul>`)}
-${H("Red labels",`<p>A red label under the bar is a <b>trend flag</b> from that model's latest flight: one of its figures (for example "Pump voltage in flight") was outside the usual range for that model.
-It is a prompt to look closer, not proof of a fault. See <a onclick="openHelp('trends')">Trends</a> for how the usual range works.</p>`)}
+${H("Warning strip",`<p>A coloured strip under the bar means a figure from that model's <b>latest flight</b> was outside its usual range, for example <b>"Start time 60 s (usual 38–58 s)"</b>.</p><ul>
+<li><b>Red "⚠ Check"</b> - well outside the usual range (beyond 3σ): look at it before the next flight.</li>
+<li><b>Amber "Note"</b> - just outside the usual range (beyond 2σ): often an unusual day (a cold first start, hot weather), worth a glance.</li>
+<li>The strip <b>flashes</b> (red faster than yellow) until you've seen it. <b>Tap the strip</b> to open that model's Trends at the chart concerned, with the flight picked. Tap <b>Seen it</b> there and the strip goes away; the flag stays on the chart and in the flight list. <b>Not seen (undo)</b> on the same card brings it back.</li>
+<li>"+1 more" means more than one figure was flagged; the worst is shown first.</li></ul>
+<p>It is a prompt to look closer, not proof of a fault. See <a onclick="openHelp('trends')">Trends</a> for how the usual range works.</p>`)}
 ${H("Tap a tile",`<p>Tapping a tile opens the <a onclick="openHelp('model')">model page</a> with the rest of the details.</p>`)}`,
 
 model:`
@@ -1584,7 +1757,7 @@ ${H("What's on it",`<ul>
 <li><b>Engine total</b> - the ECU's total run time for this turbine.</li>
 <li><b>Starts OK / failed</b> - the ECU's own counts of successful runs and failed starts. A rising failed count is worth investigating (glow plug, gas, fuel).</li>
 <li><b>Since last service</b> - hours since the service you entered, the bar against the interval, and when the service was done. "Set service hours ›" takes you to Settings if nothing is entered yet.</li>
-<li><b>Red labels</b> - trend flags on the latest flight.</li>
+<li><b>Warning strip</b> - a figure from the latest flight outside the usual range (red = check, yellow = note). Tap it for the trend chart.</li>
 <li><b>Amber "flights not captured"</b> - the ECU counts every successful run. If the counts jump (say from run 560 to 563), the runs in between were flown but never downloaded, so they're missing from the trends.</li>
 <li><b>"N stored"</b> - how many of this model's flights the logger holds.</li></ul>`)}
 ${H("Buttons",`<ul>
@@ -1602,7 +1775,7 @@ ${H("Each line in the list",`<ul>
 <li><b>Grey "ground run"</b> - the turbine ran but never reached flight power (90 % throttle or more, for more than 30 seconds after it was running), for example a test run on the bench. Ground runs are left out of the in-flight trends.</li>
 <li><b>Red shutdown reason</b> (for example "Overtemperature") - the ECU stopped the engine itself instead of a normal "Shut down via RC".</li>
 <li><b>Amber "failsafe ×2"</b> - the ECU went into failsafe (lost the receiver signal) during the run.</li>
-<li><b>Red "trend flags"</b> - how many figures were outside the model's usual range.</li>
+<li><b>Red or amber figure</b>, e.g. "Start time 60 s (usual 38–58 s) ›" - outside the model's usual range: red = check (beyond 3σ), amber = note (beyond 2σ). Tap it for the trend chart; <b>Open flight</b> is on the card under the chart. Tap anywhere else on the row for the flight itself.</li>
 <li><b>Amber "no log"</b> - only the summary was saved; the second-by-second log wasn't available.</li></ul>`)}
 ${H("Filters",`<p>The filter panel at the top folds up to one line when you're not using it. Your choices are remembered.</p><ul>
 <li><b>Model</b> - all models, or just one.</li>
@@ -1631,7 +1804,7 @@ ${H("The figures",`<ul>
 <li><b>Failsafes</b> - how many times, and for how long in total, the ECU was in failsafe.</li>
 <li><b>Engine total</b> and <b>Starts OK / failed</b> - the ECU's lifetime counters at the time of this flight.</li></ul>
 <p>"Shutdown reason and failsafes are only shown when…" appears when the ECU had been switched off and on before the logger was plugged in. The ECU clears those two at power-up, so plug the logger in <b>before</b> switching the model off to keep them.</p>
-<p><b>Red labels</b> at the top are trend flags: figures outside this model's usual range (see <a onclick="openHelp('trends')">Trends</a>).</p>`)}
+<p>A <b>coloured banner</b> at the top shows each figure outside this model's usual range: <b>red "Check before the next flight"</b> or <b>yellow "Note"</b>. Tap it to open the trend chart for that figure (see <a onclick="openHelp('trends')">Trends</a>).</p>`)}
 ${H("The charts",`<ul>
 <li><b>Throttle position</b> - the throttle the ECU received from your transmitter, 0-100 %.</li>
 <li><b>RPM and set RPM</b> - the turbine speed (solid) and the speed the ECU was aiming for (dashed grey). A gap between them shows the turbine lagging behind the throttle.</li>
@@ -1651,9 +1824,10 @@ trends:`
 ${H("Reading a chart",`<ul>
 <li>Each <b>dot</b> is one flight. Along the bottom is the ECU's run number, so a gap means flights that weren't downloaded.</li>
 <li>The <b>shaded band</b> is the <b>usual range</b>: the average of that model's previous 10 flights, plus or minus two standard deviations (about 95 % of normal flights fall inside it).</li>
-<li>A <b>circled dot</b> is outside the band: a <b>trend flag</b>. One flag can just be an unusual day (hot weather, a different fuel batch); the same figure drifting for several flights is the thing to act on.</li>
+<li>Tap a dot: it turns into a <b>big dot</b> with a dashed line, and the run and value show above the chart. Tap a <b>circled</b> (flagged) dot and a card opens under the chart with the usual range, <b>Open flight</b> and <b>Seen it</b>.</li>
+<li>A <b>circled dot</b> is outside the band: a <b>trend flag</b>. <b>Amber</b> = a note (outside 2σ); <b>red</b> = check before the next flight (outside 3σ, which normal flights almost never reach). One amber flag can just be an unusual day (a cold first start, hot weather, a different fuel batch); the same figure drifting for several flights, or any red one, is the thing to act on.</li>
 <li>The band only appears once a model has 5 earlier flights, so flags start from the 6th flight shown.</li>
-<li><b>Tap a dot</b> to open that flight.</li></ul>`)}
+<li><b>Tap a dot</b> for a card under the chart: the value, the usual range, the run and date, <b>Open flight</b>, and for a flag <b>Seen it</b> (clears the warning strip on the Fleet page).</li></ul>`)}
 ${H("The measures, and what a change can mean",`<ul>
 <li><b>Pump voltage in flight</b> - creeping up: fuel restriction (filter, kinked or hardening tubing, air leak) or a tiring pump.</li>
 <li><b>Start time, ignition to run</b> - getting longer: glow plug, starter, gas or fuel delivery at start.</li>
@@ -1665,6 +1839,20 @@ ${H("The measures, and what a change can mean",`<ul>
 ${H("Choosing what's shown",`<p>Pick the model at the top. The Trends tab follows the model and date filters you set on the Flights tab; "Show all dates" clears the dates. The usual range is always worked out from all of the model's earlier flights, whatever dates are shown.</p>`)}
 ${H("Download",`<p><b>Trends workbook, all models (Excel)</b> saves a summary of every model and a sheet per model with all its flights, the usual ranges and flags, and charts. See <a onclick="openHelp('excel')">Excel downloads</a>.</p>`)}`,
 
+owners:`
+<p class="lead">At the field there may be several loggers nearby. Each one has its own name, and belongs to the phones that claimed it, so nobody copies, deletes or changes someone else's by mistake.</p>
+${H("Names",`<p>Every logger is called <b>JetTrace-</b> and four letters and digits of its own (printed on its label), for example <b>JetTrace-A3F7</b>.
+The list also shows the name of the model it was last plugged into, e.g. <b>JetTrace-A3F7 · BO105</b>. An owner can rename it in Settings &gt; Owner (up to 20 characters).</p>`)}
+${H("Claiming a new logger",`<p>A new logger has no owner. Switch the model on (or press the logger's button), and within 5 minutes connect to it from the app: it asks <b>Make this phone the owner?</b>
+Only that phone (and the phones it adds) can then copy flights, delete them, change names, photos and settings, set up WiFi and update the firmware.</p>
+<p>The 5-minute window means someone across the pits can't claim your logger: you have to switch the model on or press the button.</p>`)}
+${H("More phones",`<p>Up to 4 phones can own a logger. On an owner phone, open Settings &gt; Owner and tap <b>Add a phone</b>; within 2 minutes, connect from the other phone and tap <b>Add this phone as an owner</b>.
+A backup restored onto a new phone keeps the ownership.</p>`)}
+${H("Someone else's logger",`<p>The app lists your own loggers first. Others are greyed and marked <b>Someone else's · look only</b>: you can connect and look at the flights, but nothing is copied to your phone and nothing can be changed.
+The app only connects to a logger by itself if it's yours.</p>`)}
+${H("Selling it, or a lost phone",`<p>Before selling or giving a logger away, tap <b>Release this logger</b> in Settings &gt; Owner: every owner phone is removed and the next phone to claim it becomes its owner. Its flights stay on it.</p>
+<p>If every owner phone is lost, hold the logger's button for 10 seconds until all three lights flash, or type <b>unclaim</b> in the USB console. Then claim it again.</p>`)}
+`,
 settings:`
 <p class="lead">Settings is where you name your models, add photos and service hours, update the app and logger, and see the logger's details.</p>
 ${H("Models",`<p>One section for each ECU the logger has seen (listed by its serial and engine total).</p><ul>
@@ -1677,7 +1865,7 @@ Tap <b>Save service</b>. These drive the hours bar on the Fleet tab.</li>
 ${H("Phone app (in the app only)",`<ul>
 <li>How many flights are kept on this phone.</li>
 <li><b>OneDrive</b> (when your version of the app has it set up) - sign in to have every new flight copied to your OneDrive automatically (an Excel workbook plus the logs). <b>Upload now</b> sends anything waiting.</li>
-<li><b>Loggers…</b> - back to the app's home screen to connect to a different logger or view the phone's copies.</li></ul>`)}
+<li><b>Loggers</b> (top of the page, or Settings &gt; Phone app &gt; Loggers…) - back to the app's home screen to connect to a different logger or view the phone's copies.</li></ul>`)}
 ${H("Backups (in the app only)",`<p>The phone keeps every flight, even after the logger has made room by removing old ones, so the phone is where all your data is. The app backs it up by itself:</p><ul>
 <li>After new flights arrive it makes a backup: one .zip file with every flight, log, model name, service detail and photo.</li>
 <li>It keeps <b>three</b>: the <b>newest</b>, one about a <b>week</b> old and one about a <b>month</b> old, so a problem can't spoil all of them.</li>
@@ -1715,8 +1903,15 @@ ${H("Sending a command",`<p>Type a command in the box and tap <b>Send</b>. Usefu
 <li><code>net</code> - Wi-Fi, Bluetooth and firmware details.</li>
 <li><code>stay on</code> - keep the logger awake for bench work (until <code>stay off</code> or a restart).</li>
 <li><code>sleep</code> - put the logger to sleep now.</li>
-<li><code>dl</code> - download from the ECU again (same as the Settings button).</li></ul>
-<p>Commands that delete flights (<code>rm</code>, <code>rmall YES</code>) can't be undone, so use them with care.</p>`)}`,
+<li><code>dl</code> - download from the ECU again (same as the Settings button).</li>
+<li><code>trend 3934-0565</code> - check a stored flight against its usual range; <code>trend test note</code> / <code>trend test check</code> show the lights, <code>trend off</code> stops them.</li></ul>
+<p>Commands that delete flights (<code>rm</code>, <code>rmall YES</code>) can't be undone, so use them with care.</p>`)}
+${H("Moving to a new logger",`<p>To copy everything from your old logger onto a new one: flights, model names, service details and photos.</p><ol>
+<li>Release the old logger from your phone (<b>Release this logger</b> in Settings &gt; Owner), so the new one may read it.</li>
+<li>Put both loggers on the same Wi-Fi and power them from USB (or type <code>stay on</code> in each).</li>
+<li>On the old logger, type <code>net</code> and note its address, for example 192.168.1.243.</li>
+<li>Connect to the new logger and type <code>pull 192.168.1.243</code>. Each flight is listed as it copies; it ends with "done".</li></ol>
+<p>The old logger is only read; nothing on it changes. Anything the new logger already has is kept.</p>`)}`,
 
 logger:`
 <p class="lead">The logger runs on its own rechargeable battery, wakes up when it's needed and sleeps the rest of the time. Its three lights tell you what it's doing.</p>
@@ -1731,7 +1926,10 @@ ${H("The lights",`<table class="leds">
 <tr><td><span class="led y"></span></td><td><b>Yellow steady</b></td><td>Talking to the ECU.</td></tr>
 <tr><td><span class="led g fl"></span></td><td><b>Green slow flash</b> (with yellow)</td><td>Copying the flight from the ECU. Leave it plugged in.</td></tr>
 <tr><td><span class="led g"></span></td><td><b>Green steady</b> (with yellow)</td><td>Flight saved. You can unplug it.</td></tr>
-<tr><td><span class="led r ff"></span><span class="led y ff"></span><span class="led g ff"></span></td><td><b>All three flashing fast</b></td><td>Something went wrong. Unplug, plug in again; if it repeats, look at the Console.</td></tr></table>`)}
+<tr><td><span class="led y bl"></span><span class="led g"></span></td><td><b>Green steady, yellow double blink</b></td><td>Flight saved, with a <b>Note</b>: a figure is outside its usual range (2σ). Look at it on the phone when you can.</td></tr>
+<tr><td><span class="led r a1"></span><span class="led g a2"></span></td><td><b>Red and green flashing in turn</b></td><td>Flight saved, with a <b>Check</b>: a figure is well outside its usual range (3σ). Look at it on the phone before the next flight.</td></tr>
+<tr><td><span class="led r ff"></span><span class="led y ff"></span><span class="led g ff"></span></td><td><b>All three flashing fast</b></td><td>Something went wrong. Unplug, plug in again; if it repeats, look at the Console.</td></tr></table>
+<p>The Note and Check lights stay on after you unplug, until the logger goes to sleep or is plugged into an ECU again. The logger works them out from the flights it holds for that model, so with only a few flights on it, it may show fewer than the app.</p>`)}
 ${H("Battery level and charging",`<p>When you press the button, one light shows the battery level for 3 seconds: <b>green</b> above about 70 %, <b>yellow</b> 30-70 %, <b>red</b> below 30 %.</p>
 <p>While <b>charging</b>, that light flashes slowly. When the battery is <b>full</b>, green stays on. Settings › Logger also shows the battery voltage and percentage.</p>
 <p>If the battery gets very low, the logger turns its radios off and sleeps to protect the battery (never in the middle of a download).</p>`)}`,
@@ -1852,14 +2050,20 @@ async function pollStatus(){
       $("#status").textContent=status.dump_bytes?`Downloading log… ${Math.round(status.dump_bytes/1024)} KB`:"Reading ECU summary…";
     }else{
       p.style.display="none";
-      $("#status").textContent=status.via==="phone"?`${status.flights} flight${status.flights===1?"":"s"} on this phone · logger not connected`:
-        `${status.flights} flight${status.flights===1?"":"s"} · ${viaText(status.via)}`+(battText(status)?" · "+battText(status):"")+
-        (status.state==="Fault"?" · last download failed":"");
+      // Line 1: which logger and how many flights; line 2: battery and any warnings, so the
+      // battery reading is never split across the two lines.
+      const l1=status.via==="phone"?`${status.flights} flight${status.flights===1?"":"s"} on this phone · logger not connected`:
+        (status.owner?`${status.owner.name} · `:"")+`${status.flights} flight${status.flights===1?"":"s"}`+
+        (!status.owner||status.via!=="ble"?` · ${viaText(status.via)}`:"");
+      const l2=status.via==="phone"?"":[battText(status),status.state==="Fault"?"last download failed":"",
+        viewOnly(status)?"someone else's logger: look only":""].filter(Boolean).join(" · ");
+      $("#status").innerHTML=esc(l1)+(l2?"<br>"+esc(l2):"");
     }
     if(wasDownloading&&!status.downloading) await loadFlights();
     wasDownloading=status.downloading;
     // Refresh the settings page, but never while something is being typed into it.
     if(tab==="settings"&&![...document.querySelectorAll("#view input")].some(i=>i===document.activeElement||i.value!==i.defaultValue))render();
+    else if(tab==="settings")refreshOwnerCard();
   }catch(e){$("#status").textContent="Not connected to the logger";}
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(tab!=="flights")detailKey=null;if(tab==="fleet")fleetSerial=null;if(tab==="help"){helpTopic="overview";helpFrom=null;}render();window.scrollTo(0,0);

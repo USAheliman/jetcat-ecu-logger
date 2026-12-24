@@ -55,7 +55,13 @@ class LoggerBle(private val context: Context) {
         val CCCD: UUID     = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
 
-    data class Discovered(val device: BluetoothDevice, val name: String, val rssi: Int)
+    /** id: the logger's 4-hex id and flags from its advert (firmware 1.4+; null/-1 before):
+     *  flags bit0 claimed, bit1 claim window open, bit2 ECU connected, bit3 "add a phone" open. */
+    data class Discovered(val device: BluetoothDevice, val name: String, val rssi: Int,
+                          val id: String? = null, val flags: Int = -1) {
+        val claimed get() = flags >= 0 && flags and 1 != 0
+        val ecuOn get() = flags >= 0 && flags and 4 != 0
+    }
     class Response(val code: Int, val contentType: String, val location: String, val body: ByteArray)
 
     sealed class State {
@@ -197,7 +203,7 @@ class LoggerBle(private val context: Context) {
     private fun publishFound() {
         val list = synchronized(found) {
             smoothRssi.forEach { (addr, v) ->
-                found[addr]?.let { found[addr] = Discovered(it.device, it.name, Math.round(v).toInt()) }
+                found[addr]?.let { found[addr] = it.copy(rssi = Math.round(v).toInt()) }
             }
             found.values.sortedByDescending { it.rssi }
         }
@@ -245,8 +251,16 @@ class LoggerBle(private val context: Context) {
                 val avg = if (prev == null) r.rssi.toDouble() else prev + SMOOTHING * (r.rssi - prev)
                 smoothRssi[r.device.address] = avg
                 val isNew = !found.containsKey(r.device.address)
+                // Owner flags + id (firmware 1.4+): company 0xFFFF, then 'J', version, flags, id.
+                val m = r.scanRecord?.getManufacturerSpecificData(0xFFFF)
+                val prevD = found[r.device.address]
+                val id = if (m != null && m.size >= 5 && m[0] == 'J'.code.toByte())
+                    "%02X%02X".format(m[3], m[4]) else prevD?.id
+                val flags = if (m != null && m.size >= 5 && m[0] == 'J'.code.toByte()) m[2].toInt() and 0xFF else (prevD?.flags ?: -1)
+                val changed = prevD != null && (prevD.name != name || prevD.flags != flags)
                 found[r.device.address] = Discovered(r.device, name,
-                    if (isNew) r.rssi else found[r.device.address]!!.rssi)
+                    if (isNew) r.rssi else prevD!!.rssi, id, flags)
+                if (changed) publishFound()
                 if (isNew) publishFound()          // a new receiver shows at once
             }
             schedulePublish()
@@ -318,7 +332,8 @@ class LoggerBle(private val context: Context) {
         // Remember the MAC so the NEXT launch can connect directly
         // (fastConnect) without waiting for a scan to hear an advert.
         context.getSharedPreferences("scanner", android.content.Context.MODE_PRIVATE)
-            .edit().putString("lastAddr", d.device.address).putInt("lastRssi", d.rssi).apply()
+            .edit().putString("lastAddr", d.device.address).putInt("lastRssi", d.rssi)
+            .putString("lastId", d.id).putString("lastName", d.name).apply()
         closeOldGatt("connecting to ${d.name}")
         note("connect ${d.name} (${d.rssi} dBm)")
         gatt = d.device.connectGatt(context, false, gattCb, BluetoothDevice.TRANSPORT_LE)
@@ -381,6 +396,8 @@ class LoggerBle(private val context: Context) {
         val id = nextReqId.getAndUpdate { if (it >= 999_999) 1 else it + 1 }
         val sb = StringBuilder("$method $path\n")
         sb.append("X-Req: $id\n")
+        // Who this phone is (owners, firmware 1.4+; older firmware ignores it).
+        for ((k, v) in PhoneId.headers(context)) sb.append("$k: $v\n")
         for ((k, v) in headers) sb.append("$k: $v\n")
         sb.append("\n")
         val head = sb.toString().toByteArray(Charsets.UTF_8)

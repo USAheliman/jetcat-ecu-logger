@@ -109,6 +109,19 @@ class BackupsTest {
         assertFalse(b.backupIfChanged().ok)
     }
 
+    @Test fun phoneOwnershipTravelsWithTheBackup() {
+        val key = "0123456789abcdef0123456789abcdef"
+        val s = store(); val b = Backups(s, "1.4.0", phone = {
+            JSONObject().put("key", key).put("owned", org.json.JSONArray().put("A3F7")) }) { now }
+        addFlight(s, "3934-0001")
+        assertTrue(b.backupIfChanged().made)
+        val out = b.exportCopy(tmp())!!
+        val r = Backups(store(), "1.4.0") { now }.restore(out.inputStream())
+        assertTrue(r.message, r.ok)
+        assertEquals(key, r.phone!!.getString("key"))
+        assertEquals("A3F7", r.phone!!.getJSONArray("owned").getString(0))
+    }
+
     @Test fun restoreOntoNewPhone() {
         val s = store(); val b = Backups(s, "1.2.0") { now }
         addFlight(s, "3934-0001"); addFlight(s, "3934-0002"); addFlight(s, "1111-0007", raw = false)

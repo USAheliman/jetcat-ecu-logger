@@ -13,6 +13,7 @@
 // bridge is adapted from Malcolm Messiter's LockDownRadioControl, with his permission.
 
 #include <Arduino.h>
+#include <algorithm>
 #include <sys/time.h>
 #include <time.h>
 #include "config.h"
@@ -20,6 +21,7 @@
 #include "power.h"
 #include "ecu_link.h"
 #include "leds.h"
+#include "owner.h"
 #include "logger.h"
 #include "net.h"
 #include "rtc_clock.h"
@@ -37,6 +39,7 @@
 const char* FW = FW_VERSION;
 
 static Leds leds;
+static void showTrend();
 static EcuLink ecu;
 static char* xloBuf = nullptr;
 
@@ -60,6 +63,7 @@ static void gaugeLeds(LedMode m) {
     leds.set(g == 0 ? m : LedMode::Off, g == 1 ? m : LedMode::Off, g == 2 ? m : LedMode::Off);
 }
 static void showIdle() {
+    if (g_trendLevel) { showTrend(); return; }
     if (!cfg::HAS_BATTERY || power::gaugeLevel() < 0) { leds.set(pwrLed(), LedMode::Off, LedMode::Off); return; }
     if (power::charge() == power::Charge::Full) leds.set(LedMode::Off, LedMode::Off, LedMode::On);
     else if (power::charge() == power::Charge::Charging) gaugeLeds(LedMode::SlowFlash);
@@ -67,7 +71,19 @@ static void showIdle() {
     else leds.set(pwrLed(), LedMode::Off, LedMode::Off);
 }
 static void showDownload() { leds.set(pwrLed(), LedMode::On, LedMode::SlowFlash); }
-static void showSaved()    { leds.set(pwrLed(), LedMode::On, LedMode::On); }
+
+// Trend flag on the flight just saved (same rule as the phone app's Trends): 0 none, 1 note
+// (outside mean ± 2σ of this model's previous 10 flights), 2 check (outside ± 3σ). Shown on the
+// LEDs from the save until the logger sleeps or an ECU is plugged in again:
+//   note  = green steady with a double yellow blink;  check = red and green alternating.
+int g_trendLevel = 0;
+String g_trendText;          // e.g. "note: start_s 60 (usual 38-58)"
+static bool trendTest = false;   // console "trend test" - lights only
+static void showTrend() {
+    if (g_trendLevel >= 2) leds.set(LedMode::AltA, LedMode::Off, LedMode::AltB);
+    else leds.set(LedMode::Off, LedMode::Blip, LedMode::On);
+}
+static void showSaved()    { if (g_trendLevel) showTrend(); else leds.set(pwrLed(), LedMode::On, LedMode::On); }
 static void showFault()    { leds.set(LedMode::FastFlash, LedMode::FastFlash, LedMode::FastFlash); }
 
 bool clockValid() { return time(nullptr) > 1700000000; }
@@ -240,6 +256,8 @@ static bool saveFlight(const String& key, bool clockOk, time_t now, long sysTime
     return true;
 }
 
+static int trendEvaluate(const String& key, String& text);
+
 // ---------------------------------------------------------------- download
 static bool doDownload() {
     showDownload();
@@ -264,6 +282,7 @@ static bool doDownload() {
     char keyBuf[40];
     snprintf(keyBuf, sizeof(keyBuf), "%s-%04ld", serial.c_str(), runsOk);
     String key(keyBuf);
+    owner::noteEcuSerial(serial);   // the advert shows this model's name
     Con.printf("[dl] ECU serial %s, runs OK %ld, ECU system time %ld s -> key %s\n",
                   serial.c_str(), runsOk, sysTime, key.c_str());
 
@@ -340,8 +359,12 @@ static bool doDownload() {
     Con.printf("[dl] parsed %u rows, %u bad, %u runs, wrap joined %s\n", (unsigned)parsed.rowCount,
                   (unsigned)parsed.badLines, (unsigned)parsed.runs.size(), parsed.wrapJoined ? "yes" : "no");
 
-    return saveFlight(key, clockValid(), now, sysTime, rty, ri1, ra1, rfi, rrc, rs1, rac,
-                      parsed, logStatus, xloBuf, len);
+    if (!saveFlight(key, clockValid(), now, sysTime, rty, ri1, ra1, rfi, rrc, rs1, rac,
+                    parsed, logStatus, xloBuf, len)) return false;
+    g_trendLevel = trendEvaluate(key, g_trendText);
+    trendTest = false;
+    Con.println("[trend] " + key + ": " + (g_trendLevel == 2 ? "CHECK - " : g_trendLevel == 1 ? "note - " : "within the usual range") + g_trendText);
+    return true;
 }
 
 // ---------------------------------------------------------------- re-summarise stored flights
@@ -415,6 +438,86 @@ static bool reparseFlight(const String& key) {
                key.c_str(), (unsigned)parsed.runs.size(), (long)s.firstT, (long)s.lastT,
                before.c_str(), (long)s.flightSecs, ok ? "" : " - SAVE FAILED");
     return ok;
+}
+
+// ---------------------------------------------------------------- trend flag (on board)
+// The phone app's rule (data/index.html trendSeries), for one model's flights on this logger:
+// each figure of the newest flight against mean ± 2σ / 3σ of the previous TREND_WINDOW flights
+// (at least TREND_MIN). In-flight figures only count flights that flew (mean flight RPM > 0);
+// a figure below 0 (not measured) is left out. Uses the summaries kept on the logger, so its
+// history can be shorter than the phone's: then it flags less, never more.
+static const char* TREND_KEYS[] = {"mean_flight_pump_v", "start_s", "peak_start_egt_c", "mean_flight_egt_c",
+                                   "max_egt_c", "mean_flight_rpm", "min_flight_rpm", "min_start_batt_v"};
+static const bool TREND_INFLIGHT[] = {true, false, false, true, true, true, true, false};
+static constexpr int TREND_WINDOW = 10, TREND_MIN = 5;
+
+static int trendEvaluate(const String& key, String& text) {
+    text = "";
+    int dash = key.indexOf('-');
+    if (dash < 0) return 0;
+    String serial = key.substring(0, dash);
+    long newRun = key.substring(dash + 1).toInt();
+    std::vector<std::pair<long, String>> ks;   // this model's flights up to the new one, by run
+    for (const String& k : store::listKeys()) {
+        if (!k.startsWith(serial + "-")) continue;
+        long r = k.substring(dash + 1).toInt();
+        if (r <= newRun) ks.push_back({r, k});
+    }
+    std::sort(ks.begin(), ks.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    // Newest flight last; read at most the 3*TREND_WINDOW before it (ground runs are skipped for some figures).
+    if (ks.empty() || ks.back().first != newRun) return 0;
+    size_t from = ks.size() > (size_t)(3 * TREND_WINDOW + 1) ? ks.size() - (3 * TREND_WINDOW + 1) : 0;
+    struct V { float v[8]; bool flew; };
+    std::vector<V> vals;
+    for (size_t i = from; i < ks.size(); ++i) {
+        String j = store::readText("/flights/" + ks[i].second + ".json");
+        V x; x.flew = jsonField(j, "mean_flight_rpm").toFloat() > 0;
+        for (int m = 0; m < 8; ++m) { String f = jsonField(j, TREND_KEYS[m]); x.v[m] = f.length() ? f.toFloat() : -1; }
+        vals.push_back(x);
+    }
+    const V& cur = vals.back();
+    int level = 0;
+    for (int m = 0; m < 8; ++m) {
+        if (cur.v[m] < 0 || (TREND_INFLIGHT[m] && !cur.flew)) continue;
+        std::vector<float> prev;
+        for (int i = (int)vals.size() - 2; i >= 0 && (int)prev.size() < TREND_WINDOW; --i) {
+            if (vals[i].v[m] < 0 || (TREND_INFLIGHT[m] && !vals[i].flew)) continue;
+            prev.push_back(vals[i].v[m]);
+        }
+        if ((int)prev.size() < TREND_MIN) continue;
+        double mean = 0, ss = 0;
+        for (float p : prev) mean += p;
+        mean /= prev.size();
+        for (float p : prev) ss += (p - mean) * (p - mean);
+        double sd = sqrt(ss / (prev.size() - 1));
+        double v = cur.v[m];
+        if (v >= mean - 2 * sd && v <= mean + 2 * sd) continue;
+        int l = (v < mean - 3 * sd || v > mean + 3 * sd) ? 2 : 1;
+        if (l > level) level = l;
+        if (text.length()) text += "; ";
+        text += String(l == 2 ? "check: " : "note: ") + TREND_KEYS[m] + " " + String(v, 2) +
+                " (usual " + String(mean - 2 * sd, 2) + " to " + String(mean + 2 * sd, 2) + ")";
+    }
+    return level;
+}
+
+static void trendCommand(const String& arg) {
+    if (arg == "test note" || arg == "test check") {
+        g_trendLevel = arg == "test check" ? 2 : 1; trendTest = true;
+        if (state == State::Saved || state == State::Idle) showTrend();
+        Con.println("showing the " + arg.substring(5) + " lights - 'trend off' to stop");
+    } else if (arg == "off") {
+        g_trendLevel = 0; trendTest = false; g_trendText = "";
+        if (state == State::Saved) showSaved(); else if (state == State::Idle) showIdle();
+        Con.println("trend lights off");
+    } else if (store::validKey(arg)) {
+        String t; int l = trendEvaluate(arg, t);
+        Con.println(arg + ": " + (l == 2 ? "CHECK" : l == 1 ? "note" : "within the usual range") + (t.length() ? " - " + t : ""));
+    } else {
+        Con.println(g_trendLevel ? String("showing: ") + (g_trendLevel == 2 ? "check" : "note") + (trendTest ? " (test)" : " - " + g_trendText)
+                                 : String("no trend flag showing"));
+        Con.println("trend <key> = check a stored flight; trend test note|check = show the lights; trend off");
+    }
 }
 
 static void reparse(const String& arg) {
@@ -500,8 +603,48 @@ static void pullFrom(String host) {
             }
         }
     }
-    Con.printf("[pull] done: %u copied, %u already here, %u failed, %u model names added\n",
-               copied, skipped, failed, names);
+    // Service details and photos (Fleet page): copy each one this logger doesn't have; its own are kept.
+    auto field = [](const String& o, const char* n) -> String {
+        String p = String("\"") + n + "\":";
+        int a = o.indexOf(p);
+        if (a < 0) return "";
+        a += p.length();
+        if (o[a] == '"') { int e = o.indexOf('"', a + 1); return e < 0 ? String() : o.substring(a + 1, e); }
+        int b = a;
+        while (b < (int)o.length() && o[b] != ',' && o[b] != '}') ++b;
+        String v = o.substring(a, b); v.trim();
+        return v == "null" ? String() : v;
+    };
+    String info, mineInfo = store::heliInfoJson();
+    unsigned svc = 0, pics = 0;
+    if (httpGet(base + "/api/heliinfo.json", info, code)) {
+        int i = 0;
+        while ((i = info.indexOf("\":{", i)) >= 0) {
+            int s0 = info.lastIndexOf('"', i - 1), e = info.indexOf('}', i);
+            if (s0 < 0 || e < 0) break;
+            String serial = info.substring(s0 + 1, i), o = info.substring(i + 2, e + 1);
+            i = e + 1;
+            if (!store::validSerial(serial)) continue;
+            String mineO;
+            int m = mineInfo.indexOf("\"" + serial + "\":{");
+            if (m >= 0) mineO = mineInfo.substring(m, mineInfo.indexOf('}', m) + 1);
+            String sh = field(o, "service_h"), sd = field(o, "service_date"), iv = field(o, "interval_h");
+            bool haveSvc = field(mineO, "service_h").length() || field(mineO, "service_date").length() ||
+                           field(mineO, "interval_h").length();
+            if (!haveSvc && (sh.length() || sd.length() || iv.length()) && store::setHeliInfo(serial, sh, sd, iv)) {
+                Con.println("[pull] model " + serial + ": service details copied"); svc++;
+            }
+            if (field(mineO, "photo_len").toInt() <= 0 && field(o, "photo_len").toInt() > 0) {
+                power::noteActivity();
+                String b64; int c4;
+                if (httpGet(base + "/api/photo?serial=" + serial, b64, c4) && store::photoChunk(serial, 0, 1, b64)) {
+                    Con.println("[pull] model " + serial + ": photo copied"); pics++;
+                } else Con.printf("[pull] model %s: photo FAILED (HTTP %d)\n", serial.c_str(), c4);
+            }
+        }
+    }
+    Con.printf("[pull] done: %u copied, %u already here, %u failed, %u model names, %u service details, %u photos added\n",
+               copied, skipped, failed, names, svc, pics);
 }
 
 // ---------------------------------------------------------------- console
@@ -519,12 +662,16 @@ static void printHelp() {
         "  rmall YES         delete all flights\n"
         "  time <epoch>      set the clock (UTC seconds), e.g. from https://www.epochconverter.com\n"
         "  dl                download again now (duplicates are still skipped)\n"
-        "  pull <ip>         copy flights + model names from another logger on WiFi\n"
+        "  pull <ip>         copy flights, model names, service details + photos from another logger on WiFi\n"
         "  reparse <key>|all rebuild summaries + CSVs from the stored raw logs\n"
+        "  trend [<key>]     trend flag showing; check a stored flight; 'trend test note|check', 'trend off'\n"
         "  wifi <ssid> <pw>  join home WiFi (for the browser and OTA updates); 'wifi off' to stop\n"
         "  net               WiFi, Bluetooth and firmware partition status\n"
         "  power             battery, wake reason, time left before sleep (battery build)\n"
         "  sleep             go to sleep now (battery build; wakes on ECU power or the button)\n"
+        "  owner             logger name, owner phones, claim window\n"
+        "  name <text>       rename the logger (up to 20 characters); 'name' alone = default\n"
+        "  unclaim           remove every owner phone (lost phone; same as holding the button 10 s)\n"
         "  stay on|off       keep awake for bench work (battery build; until reboot)\n"
         "The same commands can be sent over WiFi or Bluetooth: Console tab on the web page,\n"
         "or POST /api/console?cmd=...; recent output is at GET /api/console.");
@@ -581,6 +728,7 @@ static void handleCommand(String line) {
     else if (cmd == "dl") state = State::Download;
     else if (cmd == "pull") pullFrom(arg);
     else if (cmd == "reparse") reparse(arg);
+    else if (cmd == "trend") trendCommand(arg);
     else if (cmd == "wifi") {
         if (arg == "off" || !arg.length()) { net::setWifi("", ""); Con.println("WiFi off"); return; }
         // wifi MyNet password   or, for a name with spaces:   wifi "My Net" password
@@ -614,8 +762,13 @@ static void handleCommand(String line) {
     }
     else if (cmd == "net") {
         Con.println("wifi: " + net::wifiStatus());
-        Con.printf("bluetooth: advertising as %s\n", cfg::DEVICE_NAME);
+        Con.println("bluetooth: advertising as " + owner::advertName());
     }
+    else if (cmd == "owner") Con.print(owner::consoleText());
+    else if (cmd == "name") {
+        if (!owner::setName(arg)) Con.println("up to 20 characters: letters, digits, spaces and - _ . ( )");
+    }
+    else if (cmd == "unclaim") owner::release("console command");
     else Con.println("unknown command - type help");
 }
 
@@ -651,6 +804,12 @@ static void pollConsole() {
 }
 
 // ---------------------------------------------------------------- main loop
+// Loop task stack: 16 KB (Arduino default 8 KB). A phone copying a flight (/api/flight.gz)
+// runs the ROM deflate (about 5.6 KB of stack) inside a Bluetooth request that can itself be
+// served from inside an ECU query (EcuLink idle -> net::poll). With 8 KB that overflowed
+// ("Stack canary watchpoint triggered (loopTask)", 15 Dec 2026 on logger 9B38).
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 void setup() {
 #if ARDUINO_USB_CDC_ON_BOOT
     // XIAO: the console is the chip's own USB port. With a PC attached but no monitor open,
@@ -672,6 +831,9 @@ void setup() {
     xloBuf = (char*)ps_malloc(cfg::XLO_BUF_SIZE);
     if (!xloBuf) xloBuf = (char*)malloc(cfg::XLO_BUF_SIZE);
     bool fsOk = store::begin();
+    // Every wake except the battery re-check timer means someone switched the model on or
+    // pressed the button: that opens the 5-minute claim window (owner.h).
+    owner::begin(strcmp(power::wakeReason(), "battery re-check timer") != 0);
     ecu.begin(ledsIdle);
     rtcclock::begin();
     net::begin();
@@ -700,6 +862,19 @@ void loop() {
     pollConsole();
     net::poll();
     power::poll();
+    owner::poll();
+
+    // Owners cleared with the button: all three LEDs flash fast for 3 s, then the usual display.
+    static bool wasFlashing = false;
+    if (owner::flashing()) {
+        if (!wasFlashing) leds.set(LedMode::FastFlash, LedMode::FastFlash, LedMode::FastFlash);
+        wasFlashing = true;
+    } else if (wasFlashing) {
+        wasFlashing = false;
+        if (state == State::Saved) showSaved();
+        else if (state == State::Fault) showFault();
+        else showIdle();
+    }
 
     // A new firmware confirms itself after running 60 s without crashing (rollback guard).
     static bool fwConfirmed = false;
@@ -711,12 +886,14 @@ void loop() {
     switch (state) {
         case State::Idle: {
             static uint32_t lastLeds = 0;   // gauge / charging display can change while idle
-            if (millis() - lastLeds >= 250) { lastLeds = millis(); showIdle(); }
+            if (millis() - lastLeds >= 250 && !owner::flashing()) { lastLeds = millis(); showIdle(); }
             if (millis() - lastProbe >= cfg::PROBE_INTERVAL_MS) {
                 lastProbe = millis();
                 Reply r = ecu.query(Cmd::RTY);
                 if (!r.timeout && r.ok) {
                     Con.println("[ecu] connected: " + r.raw);
+                    g_trendLevel = 0; g_trendText = ""; trendTest = false;   // plugged in again: flag lights end
+                    owner::ecuConnected(true);
                     state = State::Download;
                 }
             }
@@ -744,6 +921,7 @@ void loop() {
                 if (!r.timeout) lastReply = millis();
                 if (millis() - lastReply > cfg::UNPLUG_TIMEOUT_MS) {
                     Con.println("[ecu] unplugged");
+                    owner::ecuConnected(false);
                     state = State::Idle;
                     showIdle();
                 }

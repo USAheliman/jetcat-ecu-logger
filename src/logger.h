@@ -4,6 +4,7 @@
 #include <time.h>
 
 extern String   g_lastResult;          // last download result, for status
+extern int      g_trendLevel;          // trend flag on the last flight: 0 none, 1 note, 2 check
 extern volatile bool g_downloading;    // true while talking to the ECU
 extern volatile bool g_downloadRequested;
 extern size_t   g_dumpBytes;           // bytes received so far in the current XLO dump

@@ -15,6 +15,15 @@ name: iPhone app (TestFlight)
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "App version for this TestFlight build (blank = RELEASE.txt line 1). A test build of the next version, e.g. 1.4.0, without changing RELEASE.txt."
+        required: false
+        default: ""
+      runner:
+        description: "GitHub Mac to build on (macos-26 normally; macos-15-intel when Apple-silicon Macs are too busy)"
+        required: false
+        default: "macos-26"
   push:
     branches: [ main ]
     paths: [ "RELEASE.txt" ]       # each release also goes to TestFlight
@@ -22,7 +31,7 @@ on:
 jobs:
   testflight:
     # Apple only accepts uploads built with Xcode 26 (iOS 26 SDK) or later.
-    runs-on: macos-26
+    runs-on: ${{ github.event.inputs.runner || 'macos-26' }}
     defaults:
       run:
         shell: bash          # -eo pipefail: a failed xcodebuild fails the step even through | tail
@@ -47,13 +56,15 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         id: v
         run: |
-          echo "version=$(head -1 RELEASE.txt | tr -d '\r ')" >> "$GITHUB_OUTPUT"
+          V="${{ github.event.inputs.version }}"
+          [ -n "$V" ] || V="$(head -1 RELEASE.txt | tr -d '\r ')"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "build=$(( ( $(date -u +%s) - $(date -u -j -f "%Y-%m-%d %H:%M:%S" "2026-01-01 00:00:00" +%s) ) / 60 ))" >> "$GITHUB_OUTPUT"
       - name: Xcode 26
         if: steps.ready.outputs.ok == 'true'
         run: |
           x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -n "$x" ]; then sudo xcode-select -s "$x"; fi
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; else echo "::error::No Xcode 26 on this Mac (Apple needs the iOS 26 SDK)"; ls -d /Applications/Xcode*.app; exit 1; fi
           xcodebuild -version
       - name: Generate the Xcode project (with the logger page and the demo)
         if: steps.ready.outputs.ok == 'true'
