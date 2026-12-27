@@ -60,6 +60,8 @@ struct WebScreen: UIViewRepresentable {
         backupNow: function(){ call('backupNow'); },
         backupAccept: function(){ call('backupAccept'); },
         saveFile: function(name, text){ call('saveFile', [String(name), String(text)]); },
+        shareText: function(text){ call('shareText', [String(text)]); },
+        copyText: function(text){ call('copyText', [String(text)]); },
         saveFileB64: function(name, b64, mime){ call('saveFileB64', [String(name), String(b64), String(mime||'')]); },
         oneDriveSignIn: function(){ call('oneDriveSignIn'); },
         oneDriveUploadNow: function(){ call('oneDriveUploadNow'); },

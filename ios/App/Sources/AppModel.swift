@@ -176,6 +176,11 @@ final class AppModel: NSObject, ObservableObject {
         if let q = comps.percentEncodedQuery, !q.isEmpty { pq += "?" + q }
         let query: [String: String] = Dictionary((comps.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         if !connected { answerFromPhone(id, m, path, query); return }
+        // A flight's log the phone already has comes from the phone: about 9 s each over Bluetooth.
+        // (When the logger has rebuilt a flight, keepFlights drops the phone's copy first.)
+        if m == "GET", path == "/api/flight.csv", !viewOnly, let k = query["key"], let have = store.csv(k) {
+            resolve(id, 200, "text/csv", have); return
+        }
         // A model photo the phone already has (same size as the logger says it holds) comes
         // from the phone: 30-40 KB over Bluetooth held up the app for ~20 s each time it opened.
         if m == "GET", path == "/api/photo", !viewOnly {
@@ -412,6 +417,12 @@ final class AppModel: NSObject, ObservableObject {
         case "backupAccept":
             DispatchQueue.global().async { let r = self.backups.acceptCurrentFiles(); self.toast(r.message); DispatchQueue.main.async { self.pageRefresh() } }
         case "saveFile": shareData(name: s(0), data: Data(s(1).utf8))
+        case "shareText":
+            let text = s(0)
+            DispatchQueue.main.async { self.present(UIActivityViewController(activityItems: [text], applicationActivities: nil)) }
+        case "copyText":
+            let text = s(0)
+            DispatchQueue.main.async { UIPasteboard.general.string = text }
         case "saveFileB64":
             if let d = Data(base64Encoded: s(1), options: .ignoreUnknownCharacters) { shareData(name: s(0), data: d) }
             else { toast("Could not export the file") }

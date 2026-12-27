@@ -157,6 +157,11 @@ canvas{width:100%;height:150px;display:block;touch-action:pan-y}
 .tcard{margin:6px 0 14px;padding:9px 11px;border-radius:10px;border-left:4px solid var(--hc,var(--accent));background:var(--bg);font-size:14px}
 .tcard.chk{border-left-color:var(--bad)} .tcard.note{border-left-color:var(--warn)}
 .fbox{margin:10px 0 4px}.fbox .fl{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
+/* Ask an AI: a full screen over the page. */
+#ask{position:fixed;inset:0;z-index:8;background:var(--bg);overflow:auto;-webkit-overflow-scrolling:touch}
+#ask .in{max-width:760px;margin:0 auto;padding:12px 16px calc(24px + env(safe-area-inset-bottom));padding-top:calc(12px + env(safe-area-inset-top))}
+textarea{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;resize:vertical}
+#ask-text{font-size:12.5px;line-height:1.4;margin-top:8px}
 .hedit{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
 .hedit:first-of-type{border-top:0}
 .thumb{width:100%;max-width:320px;aspect-ratio:16/9;border-radius:10px;background:center/cover no-repeat var(--bg);
@@ -764,6 +769,7 @@ async function showFlight(key){
       <div class="kv"><div class="k">Engine total</div><div class="v">${hours(f.total_run_time_s)}</div></div>
       <div class="kv"><div class="k">Starts OK / failed</div><div class="v">${f.runs_ok} / ${f.starts_failed}</div></div>
     </div>
+    ${["start","flight"].map(g=>noteOf(f.key,g)?`<div class="note"><b>Your note, ${g}:</b> ${esc(noteOf(f.key,g))}</div>`:"").join("")}
     ${sess?"":`<div class="note">Shutdown reason and failsafes are only shown when the logger is plugged in before the ECU is switched off, because the ECU resets them at power-up.</div>`}
   </div>
   <div class="card s-teal" id="charts"><div class="sub">Loading log…</div></div>
@@ -883,8 +889,10 @@ function trendCard(key,pts){
     <div><b>${lvl==="check"?"⚠ Check before the next flight":lvl==="note"?"Note: outside the usual range":"Within the usual range"}</b></div>
     <div>${esc(label)}: <b>${fmtV(p.v,dp,unit)}</b>${p.lo!=null?` · usual ${dp?Math.max(0,p.lo).toFixed(dp):Math.round(Math.max(0,p.lo)).toLocaleString()}–${fmtV(p.hi,dp,unit)}`:" · no usual range yet"}</div>
     <div class="sub">Run ${p.f.runs_ok} · ${esc(whenText(p.f))}</div>
+    ${noteOf(p.f.key,askGroup(key))?`<div class="sub">Your note: ${esc(noteOf(p.f.key,askGroup(key)))}</div>`:""}
     <div class="btns"><button class="btn primary" onclick="openFlight('${esc(p.f.key)}')">Open flight</button>
-      ${p.flag&&!isSeen(p.f.key,key)?`<button class="btn" onclick="markSeen('${esc(p.f.key)}','${key}')">Seen it</button>`:p.flag?`<button class="btn" onclick="unmarkSeen('${esc(p.f.key)}','${key}')">Not seen (undo)</button>`:""}</div></div>`;
+      ${p.flag&&!isSeen(p.f.key,key)?`<button class="btn" onclick="markSeen('${esc(p.f.key)}','${key}')">Seen it</button>`:p.flag?`<button class="btn" onclick="unmarkSeen('${esc(p.f.key)}','${key}')">Not seen (undo)</button>`:""}
+      <button class="btn" onclick="askAI('${esc(p.f.key)}','${key}')">Ask an AI</button></div></div>`;
 }
 function drawTrends(){
   const list=trendList();
@@ -898,13 +906,249 @@ function drawTrends(){
       band:{lo:pts.map(p=>p.lo??null),hi:pts.map(p=>p.hi??null)},
       marks:pts.map((p,i)=>p.flag?{i,color:css(p.level==="check"?"--bad":"--warn")}:null).filter(Boolean),
       yfmt:v=>v.toFixed(dp),ystep:Math.pow(10,-dp),xfmt:v=>Math.round(v),xstep:1});};
-    paint();cv._paint=paint;
+    paint();cv._paint=paint;cv._card=()=>trendCard(key,pts);
     cv.style.cursor="pointer";
     cv.onclick=e=>{const r=cv.getBoundingClientRect(),L=46,pw=r.width-54,lo=x[0]===x[x.length-1]?x[0]-1:x[0],hi=x[0]===x[x.length-1]?x[0]+1:x[x.length-1];
       trendPick={key,fk:pts[nearest(x,lo+Math.min(1,Math.max(0,(e.clientX-r.left-L)/pw))*(hi-lo))].f.key};document.querySelectorAll("canvas[id^=t-]").forEach(c=>c._paint&&c._paint());trendCard(key,pts);};
     if(trendPick&&trendPick.key===key)trendCard(key,pts);
     hover(cv,x,i=>`run ${pts[i].f.runs_ok} · ${pts[i].v.toFixed(dp)} ${unit}${pts[i].flag?" · outside usual range":""}`);
   }
+}
+
+// ---------------------------------------------------------------- Ask an AI
+// A flagged trend point can be turned into a ready-made question for any AI the owner uses
+// (Claude, ChatGPT, Gemini...). Nothing is sent from here: the owner sees the text, then copies
+// or shares it. The app does the arithmetic and finds the odd figures; the AI only explains.
+// The ECU serial number is never put in the text.
+const ASK_KIND={max_egt_c:"event",min_flight_rpm:"event",start_s:"start",peak_start_egt_c:"start",min_start_batt_v:"start"};   // the rest: whole flight
+const askGroup=key=>ASK_KIND[key]==="start"?"start":"flight";
+const ASK_CHOICES={flight:["Windy or gusty","Hard climb or big collective","Fast or aerobatic flying","Steady flight","Nothing unusual","Not sure"],
+  start:["First start of the day","Cold weather","Hot weather","Restart, engine still warm","Nothing unusual","Not sure"]};
+// The pilot's own account, kept per flight on this phone / in this browser:
+// notes[flight key][start|flight] = {c:[choices], t:"free text"}.
+let notes={};try{notes=JSON.parse(localStorage.getItem("jcl.notes")||"{}")||{};}catch(e){}
+let turbines={};try{turbines=JSON.parse(localStorage.getItem("jcl.turbines")||"{}")||{};}catch(e){}
+function noteOf(fk,g){const n=(notes[fk]||{})[g];return n?[...(n.c||[]),(n.t||"").trim()].filter(Boolean).join("; "):"";}
+function setNote(fk,g,n){
+  const o=notes[fk]=notes[fk]||{};
+  if(n.c.length||n.t.trim())o[g]=n;else delete o[g];
+  if(!Object.keys(o).length)delete notes[fk];
+  try{localStorage.setItem("jcl.notes",JSON.stringify(notes));}catch(e){}
+}
+function turbineOf(f){return turbines[f.serial]||(f.turbine_type||"").trim();}
+
+const askNum=(v,dp)=>v==null||!(v>=0)?"-":(+v).toFixed(dp);
+const askMed=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),h=s.length>>1;return s.length%2?s[h]:(s[h-1]+s[h])/2;};
+// One flight's log with times from ignition and its flight rows marked, or null.
+async function askLog(f){
+  if(!f||f.log_status!=="full"||!((f.last_run||{}).ignition_t>=0))return null;
+  try{
+    const lr=f.last_run, rows=parseLog(await logText(f)), ok=flightRows(rows,lr.run_t);
+    if(!rows.length)return null;
+    rows.forEach((r,i)=>{r.x=r.t-lr.ignition_t;r.flight=ok[i];});
+    return {f,lr,rows,fl:rows.filter(r=>r.flight)};
+  }catch(e){return null;}
+}
+// Seconds in each ECU state from ignition to Run, in order: [[name, seconds]].
+function askStages(L){
+  if(!L||!(L.lr.run_t>=0))return [];
+  const out=[]; let cur=null;
+  for(const r of L.rows){
+    if(r.t<L.lr.ignition_t)continue;
+    if(cur&&r.st!==cur.st){out.push([STATES[cur.st]||"State "+cur.st,r.t-cur.t]);cur=null;}
+    if(r.t>=L.lr.run_t)break;
+    if(!cur)cur={st:r.st,t:r.t};
+  }
+  return out;
+}
+// Every drop of `min` rpm or more below set RPM in flight. The highest pump and EGT include the
+// next 3 s, because EGT follows the RPM.
+function askDrops(L,min){
+  const out=[]; let d=null;
+  if(!L)return out;
+  for(const r of L.fl){
+    if(r.set-r.rpm>=min){
+      if(!d||r.x-d.end>4){d={x:r.x,rpm:r.rpm,off:r.set-r.rpm,end:r.x};out.push(d);}
+      if(r.rpm<d.rpm){d.x=r.x;d.rpm=r.rpm;} d.off=Math.max(d.off,r.set-r.rpm); d.end=r.x;
+    }
+  }
+  for(const e of out){const w=L.fl.filter(r=>r.x>=e.x-3&&r.x<=e.end+3);e.pump=Math.max(...w.map(r=>r.pump));e.egt=Math.max(...w.map(r=>r.egt));}
+  return out;
+}
+const ASK_LOGHEAD="time s, ECU state, rpm, set rpm, EGT C, pump V, battery V, throttle %";
+const askRow=r=>`${r.x}, ${STATES[r.st]||"State "+r.st}, ${r.rpm}, ${r.set}, ${r.egt}, ${r.pump.toFixed(2)}, ${r.batt.toFixed(2)}, ${r.thr}`;
+
+// The text itself. a = {f, key, p (its trend point), list, L, P, others (logs of other starts)}
+function askPrompt(a){
+  const {f,key,p,list,L,P,others}=a, lr=f.last_run, kind=ASK_KIND[key]||"mean", g=askGroup(key);
+  const m=METRICS.find(m=>m[0]===key), [,label,unit,dp]=m, u=unit.replace("°C","C"), out=[], w=(...s)=>out.push(...s);
+  const d=Math.max(dp,unit==="V"?3:unit==="rpm"?0:1), n=(v,q)=>v.toFixed(q==null?dp:q);
+  const said=noteOf(f.key,g), sv=serviceInfo(f.serial), pf=P?P.f:null;
+  w("You are helping the owner of a radio-controlled model with a turbine engine understand an unusual reading from its engine log.","","MODEL");
+  w("Model: "+(helis[f.serial]||"not named"));
+  w(`Engine: ${turbineOf(f)||"turbine type not given"}, ECU ${(f.fw_type||"").replace(/\s+/g," ").trim()||"type not known"}`);
+  w(`Engine total: ${(f.total_run_time_s/3600).toFixed(1)} hours, ${f.runs_ok} good starts, ${f.starts_failed} failed starts`);
+  if(sv){const at=Math.max(0,f.total_run_time_s/3600-sv.at);if(f.total_run_time_s/3600>=sv.at)w(`Since last service: ${at.toFixed(1)} hours${sv.iv?` of a ${sv.iv} hour interval`:""}`);}
+  // The flag
+  const above=p.v>p.hi, edge=above?p.hi:Math.max(0,p.lo);
+  // Moment of the figure, found in the log
+  let ev=null;
+  if(L){
+    const lo=key==="min_flight_rpm"||key==="min_start_batt_v", fld=key==="min_flight_rpm"?"rpm":key==="min_start_batt_v"?"batt":"egt";
+    const pool=kind==="event"?(key==="max_egt_c"?L.rows.filter(r=>r.t>=lr.run_t&&(!(lr.shutdown_t>=0)||r.t<=lr.shutdown_t)):L.fl)
+      :kind==="start"&&key!=="start_s"?L.rows.filter(r=>r.x>=0&&(!(lr.run_t>=0)||r.t<=lr.run_t)):[];
+    ev=pool.find(r=>r[fld]===p.v)||pool.reduce((b,r)=>!b||(lo?r[fld]<b[fld]:r[fld]>b[fld])?r:b,null);
+  }
+  w("","WHAT WAS FLAGGED",`${label}: ${n(p.v)} ${u}`,
+    `Usual range: ${n(Math.max(0,p.lo))} to ${n(p.hi)} ${u} (this reading is ${n(Math.abs(p.v-edge),d)} ${u} ${above?"above the top":"below the bottom"} of the range and ${n(Math.abs(p.v-p.m),d)} ${u} ${above?"above":"below"} the average)`,
+    `Level: ${p.level==="check"?"Check (the higher of two levels)":"Note (the lower of two levels)"}`,
+    "When: "+(kind==="mean"?"it is an average over the whole flight, so there is no single moment"
+      :kind==="start"?`during the start${ev?`, ${ev.x} s after ignition`:""}`
+      :ev?`${ev.x} s after ignition (${mmss(ev.x)}), in flight at ${ev.thr} % throttle`:"in flight"));
+  w("","WHAT THE OWNER SAYS",said?`${said}. (Owner's recollection: check it against the log.)`:"Nothing given.");
+  // All the figures, this flight against the others
+  const prev=list.filter(x=>x.runs_ok<f.runs_ok), last=prev[prev.length-1];
+  w("","THIS FLIGHT | PREVIOUS FLIGHT | AVERAGE OF UP TO 10 FLIGHTS BEFORE | USUAL RANGE");
+  for(const [k,lab,un,q,inF] of METRICS){
+    const s=trendSeries(list,k), i=s.findIndex(x=>x.f===f); if(i<0)continue;
+    const c=s[i], b=s[i-1], before=s.slice(Math.max(0,i-TREND_WINDOW),i).map(x=>x.v), uu=un.replace("°C","C"), q2=un==="s"?0:q;
+    w(`${lab} (${uu}): ${n(c.v,q2)} | ${b?n(b.v,q2):"-"} | ${before.length?n(before.reduce((x,y)=>x+y,0)/before.length,un==="s"?1:q2):"-"} | ${c.lo!=null?`${n(Math.max(0,c.lo),q2)} to ${n(c.hi,q2)}`:"not enough flights yet"}${c.flag?" (OUTSIDE)":""}`);
+  }
+  if(L&&P&&L.fl.length&&P.fl.length&&kind!=="start"){
+    const md=(X,k,q)=>n(askMed(X.fl.map(r=>r[k])),q);
+    w("","MIDDLE (MEDIAN) VALUE IN FLIGHT: THIS FLIGHT | PREVIOUS FLIGHT",`EGT (C): ${md(L,"egt",0)} | ${md(P,"egt",0)}`,`rpm: ${md(L,"rpm",0)} | ${md(P,"rpm",0)}`,`Pump (V): ${md(L,"pump",2)} | ${md(P,"pump",2)}`);
+  }
+  // Recent flights
+  const recent=list.filter(x=>x.runs_ok<=f.runs_ok).slice(-(TREND_WINDOW+1));
+  w("",`THIS FLIGHT (LAST ROW) AND THE ${recent.length-1} BEFORE IT`,"run, "+METRICS.map(([k,,un])=>`${SHORT[k]} ${un.replace("°C","C")}`).join(", ")+", temperature when copied C");
+  for(const x of recent) w(`${x.runs_ok}${flew(x)?"":" (ground run)"}, `+METRICS.map(([k,,,q,inF])=>inF&&!flew(x)?"-":askNum((x.last_run||{})[k],q)).join(", ")+", "+(x.ambient_c!=null?(+x.ambient_c).toFixed(0):"-"));
+
+  if(kind==="event"&&L&&ev){
+    const top=Math.max(...L.fl.map(r=>r.set)), min=Math.round(top*0.02/100)*100;
+    const da=askDrops(L,min), db=askDrops(P,min), near=da.filter(e=>e.x>=ev.x-10&&e.x<=ev.x+5).sort((x,y)=>y.off-x.off)[0];
+    const away=L.fl.filter(r=>r.x<ev.x-8||r.x>ev.x+8), here=L.fl.filter(r=>r.x>=ev.x-8&&r.x<=ev.x+8), mx=(A,k)=>A.length?Math.max(...A.map(r=>r[k])):null;
+    const fmt=(v,q)=>v==null?"-":v.toFixed(q);
+    const deep=A=>A.length?Math.max(0,...A.map(r=>r.set-r.rpm)):null;
+    w("","THIS MOMENT (8 s EITHER SIDE) | REST OF THIS FLIGHT | PREVIOUS FLIGHT",
+      `Deepest rpm drop below set rpm: ${fmt(deep(here),0)} | ${fmt(deep(away),0)} | ${fmt(P?deep(P.fl):null,0)}`,
+      `Highest pump V: ${fmt(mx(here,"pump"),2)} | ${fmt(mx(away,"pump"),2)} | ${fmt(P?mx(P.fl,"pump"):null,2)}`,
+      `Highest EGT C: ${fmt(mx(here,"egt"),0)} | ${fmt(mx(away,"egt"),0)} | ${fmt(P?mx(P.fl,"egt"):null,0)}`);
+    const drops=(t,A)=>{w("",t);if(A.length){w("time s, lowest rpm, rpm below set, highest pump V, highest EGT C (highest values include the next 3 s)");
+      A.slice().sort((x,y)=>y.off-x.off).slice(0,12).sort((x,y)=>x.x-y.x).forEach(e=>w(`${e.x}, ${e.rpm}, ${e.off}, ${e.pump.toFixed(2)}, ${e.egt}${e===near?" (this moment)":""}`));}else w("None.");};
+    drops(`RPM DROPS OF ${min} OR MORE BELOW SET RPM, THIS FLIGHT (12 deepest at most)`,da);
+    if(P)drops("THE SAME, PREVIOUS FLIGHT",db);
+    w("","LOG AROUND THIS MOMENT",ASK_LOGHEAD,...L.rows.filter(r=>r.x>=ev.x-15&&r.x<=ev.x+20).map(askRow));
+  }
+  if(kind==="start"&&L){
+    const mine=askStages(L), oth=others.map(askStages).filter(s=>s.length);
+    const row=(name,v,vals,pv)=>{const lo=Math.min(...vals),hi=Math.max(...vals);
+      return `${name}: ${v} | ${pv??"-"} | ${vals.length?`${lo} to ${hi}`:"-"}${vals.length>=3&&(v<lo||v>hi)?` (OUTSIDE: ${v>hi?"longer":"shorter"} than all ${vals.length} other starts)`:""}`;};
+    const get=(s,nm)=>{const x=s.filter(y=>y[0]===nm);return x.length?x.reduce((q,y)=>q+y[1],0):null;};
+    const ps=askStages(P), names=[...new Set(mine.map(s=>s[0]))];
+    if(names.length){
+      w("",`SECONDS IN EACH START STAGE: THIS START | PREVIOUS START | RANGE OF ${oth.length} OTHER STARTS`);
+      for(const nm of names)w(row(nm,get(mine,nm),oth.map(s=>get(s,nm)).filter(v=>v!=null),get(ps,nm)));
+    }
+    const pre=X=>{const r=X&&X.rows.filter(r=>r.x<0).pop();return r||null;};
+    w("","STARTS ON RECORD (later ones show whether it happened again)","run, EGT before ignition C, battery before ignition V, "+names.map(s=>s+" s").join(", ")+", total start s, peak start EGT C, lowest battery V");
+    [...others,L].sort((x,y)=>x.f.runs_ok-y.f.runs_ok).forEach(X=>{const b=pre(X), s=askStages(X);
+      w(`${X.f.runs_ok}${X===L?" (this start)":""}, ${b?b.egt:"-"}, ${b?b.batt.toFixed(2):"-"}, ${names.map(nm=>get(s,nm)??"-").join(", ")}, ${askNum(X.lr.start_s,0)}, ${askNum(X.lr.peak_start_egt_c,0)}, ${askNum(X.lr.min_start_batt_v,2)}`);});
+    const part=X=>X.rows.filter(r=>r.x>=-4&&r.t<=X.lr.run_t+2).map(askRow);
+    w("","LOG OF THIS START",ASK_LOGHEAD,...part(L));
+    if(P&&P.lr.run_t>=0)w("","LOG OF THE PREVIOUS START (same columns)",...part(P));
+  }
+  if(kind==="mean"&&L&&L.fl.length){
+    const mins=X=>{const o={};X.fl.forEach(r=>{(o[Math.floor(r.x/60)]=o[Math.floor(r.x/60)]||[]).push(r);});
+      return Object.keys(o).map(Number).sort((x,y)=>x-y).filter(k=>o[k].length>=10).map(k=>{const A=o[k],av=q=>A.reduce((s,r)=>s+r[q],0)/A.length;return `${k}, ${av("rpm").toFixed(0)}, ${av("egt").toFixed(0)}, ${av("pump").toFixed(3)}`;});};
+    w("","MINUTE BY MINUTE IN FLIGHT, THIS FLIGHT","minutes after ignition, average rpm, average EGT C, average pump V",...mins(L));
+    if(P&&P.fl.length)w("","THE SAME, PREVIOUS FLIGHT",...mins(P));
+  }
+  w("","NOTES ON THE DATA");
+  if(!L)w("- The second-by-second log of this flight is not available, so only the summary figures are given.");
+  w("- Times are seconds from ignition. Negative = before ignition.",
+    "- Set rpm is the speed the ECU is aiming for. The ECU controls the engine by changing the pump voltage (more volts = more fuel).",
+    "- The log has no collective pitch, rotor load, G-force, wind or fuel-flow reading.",
+    "- The usual range is this model's own history (average ± 2 standard deviations of up to 10 flights before, with a set minimum width). It is not a manufacturer limit.");
+  if(kind==="start")w("- The usual range mixes cold and warm starts.");
+  w("- The temperature when copied is the ECU's own reading at download, not the outside air during the flight, so it is only a rough guide.");
+  if(f.session_values_valid)w(`- Shutdown reason: ${OFFS[f.off_condition]||f.off_condition}. Failsafes: ${f.failsafe_count||0}.`);
+  else w("- Shutdown reason and failsafes are not known for this flight.");
+  w("","WRITE A SHORT REPORT FOR THE OWNER (easy to read on a phone)","1. What is unusual, in plain English.",
+    kind==="start"?"2. Which start stages or readings were different, and what else was. Start with any marked OUTSIDE."
+      :kind==="event"?"2. What else changed at the same moment, and in what order.":"2. What else has changed over the recent flights, and whether it is a one-off or a steady drift.",
+    "3. The 3 most likely causes at most, most likely first, with the evidence for and against each."
+      +(kind==="event"?" Then say in one or two sentences: compared with the smaller rpm drops listed, is this reading about what you would expect?":""),
+    "4. Checks to do, in the same order as the causes, easiest and safest first. Each check must follow from a cause you listed. Leave out checks for anything the data has already ruled out.",
+    "5. What to look for on the next flights, and when to stop and contact the manufacturer or dealer.",
+    "","RULES","- Keep the whole report under 400 words, questions included. No introduction, no closing summary.",
+    "- Use only the data above. If it is not enough to decide, say so.",
+    "- Copy times and values exactly from the data. Use the differences already worked out; do not recalculate them.",
+    "- Do not invent manufacturer limits.","- Say which points are general knowledge rather than from this data.",
+    "- Do not say it is safe to fly.","- Do not suggest changing ECU settings or opening the engine.",
+    "- Ask the owner up to 3 questions if the answers would change your conclusion.");
+  return out.join("\n");
+}
+
+// The screen: what was happening, the text, Copy and Share. Lies over the page, so a refresh
+// underneath doesn't disturb it.
+let ask=null;
+async function askAI(fk,key){
+  const f=flights.find(x=>x.key===fk); if(!f)return;
+  const list=bySerial()[f.serial]||[], p=trendSeries(list,key).find(x=>x.f===f); if(!p||!p.flag)return;
+  closeAsk();
+  const g=askGroup(key), n=(notes[fk]||{})[g]||{c:[],t:""};
+  const a=ask={f,key,p,list,g,note:{c:[...(n.c||[])],t:n.t||""},L:null,P:null,others:[],ready:false};
+  const m=METRICS.find(m=>m[0]===key), el=document.createElement("div"); el.id="ask"; a.el=el;
+  el.innerHTML=`<div class="in"><button class="back" onclick="closeAsk()">‹ Back</button>
+    <div class="card s-violet"><h2>Ask an AI</h2>
+      <div class="sub">Makes a question about this reading that you can paste into Claude, ChatGPT, Gemini or any other AI. Nothing is sent until you copy or share it.</div>
+      <div class="tcard ${p.level==="check"?"chk":"note"}" style="margin-bottom:0"><b>${p.level==="check"?"Check":"Note"}:</b> ${esc(flagText({key,label:m[1],unit:m[2],dp:m[3],v:p.v,lo:p.lo,hi:p.hi},false))}<div class="sub">${esc(heliName(f.serial))} · run ${f.runs_ok}</div></div></div>
+    <div class="card s-teal"><h2 id="ask-q">What was happening?</h2><div class="sub">Often the best clue: the log can't show wind or what you were doing. Kept with the flight.</div>
+      <div class="chips" id="ask-chips"></div>
+      <label for="ask-note">Anything else (optional)</label><textarea id="ask-note" rows="2" maxlength="300" placeholder="${g==="start"?"e.g. parked in the shade, new fuel":"e.g. big collective input to catch a drop"}"></textarea>
+      <label for="ask-turb">Turbine type (remembered for this model)</label><input id="ask-turb" maxlength="40" placeholder="e.g. JetCat PHT3" value="${esc(turbineOf(f))}"></div>
+    <div class="card s-blue"><h2>Your question</h2><textarea id="ask-text" readonly rows="12">Reading the log…</textarea>
+      <div class="btns"><button class="btn primary" id="ask-copy" disabled onclick="askCopy()">Copy</button><button class="btn" id="ask-share" disabled onclick="askShare()">Share…</button></div>
+      <div class="note"><b>AI advice can be wrong.</b> JetTrace RC doesn't check it. Use it as a list of things to look at, not as proof the engine is safe or faulty.</div>
+      <div class="note">Your ECU's serial number isn't in the text. The Excel flight report does show it, if you attach that as well.</div></div></div>`;
+  document.body.appendChild(el); document.body.style.overflow="hidden";
+  const note=$("#ask-note"); note.value=a.note.t;
+  note.oninput=()=>{a.note.t=note.value;setNote(fk,g,a.note);askRefresh();};
+  $("#ask-turb").oninput=e=>{const v=e.target.value.trim();if(v)turbines[f.serial]=v;else delete turbines[f.serial];
+    try{localStorage.setItem("jcl.turbines",JSON.stringify(turbines));}catch(x){}askRefresh();};
+  askChips();
+  // Logs: this flight, the previous one, and for a start up to 10 starts before and 5 after.
+  const i=list.indexOf(f), near=ASK_KIND[key]==="start"?[...list.slice(Math.max(0,i-10),i),...list.slice(i+1,i+6)]:[];
+  const L=await askLog(f); if(ask!==a)return; a.L=L;
+  const P=await askLog(previousFlight(f)); if(ask!==a)return; a.P=P;
+  for(const x of near){const o=P&&x===P.f?P:await askLog(x);if(ask!==a)return;if(o&&o.lr.run_t>=0)a.others.push(o);}
+  if(L&&ASK_KIND[key]==="event"){const r=key==="max_egt_c"?L.rows.find(r=>r.egt===p.v&&r.t>=f.last_run.run_t):L.fl.find(r=>r.rpm===p.v);
+    if(r){const ck=clockFn(f);$("#ask-q").textContent=`What was happening at ${mmss(r.x)}${ck?` (${hhmm(ck(r.t))})`:""}?`;}}
+  a.ready=true; askRefresh(); $("#ask-copy").disabled=$("#ask-share").disabled=false;
+}
+function askChips(){$("#ask-chips").innerHTML=ASK_CHOICES[ask.g].map((c,i)=>chip(c,ask.note.c.includes(c),`askPick(${i})`)).join("");}
+function askPick(i){
+  const c=ASK_CHOICES[ask.g][i], n=ask.note, solo=["Nothing unusual","Not sure"];
+  if(n.c.includes(c))n.c=n.c.filter(x=>x!==c);
+  else n.c=solo.includes(c)?[c]:[...n.c.filter(x=>!solo.includes(x)),c];
+  setNote(ask.f.key,ask.g,n); askChips(); askRefresh();
+}
+function askRefresh(){if(ask&&ask.ready)$("#ask-text").value=askPrompt(ask);}
+function closeAsk(){if(!ask)return false;ask.el.remove();ask=null;document.body.style.overflow="";
+  if(tab==="trends"&&trendPick)document.querySelectorAll("canvas[id^=t-]").forEach(c=>{if(c.id==="t-"+trendPick.key&&c._card)c._card();});return true;}
+// Android's back button: closes this screen first.
+window.pageBack=()=>closeAsk();
+async function askCopy(){
+  const t=$("#ask-text"), done=()=>toast("Copied. Paste it into your AI.");
+  if(IN_APP&&AndroidApp.copyText){AndroidApp.copyText(t.value);done();return;}
+  try{await navigator.clipboard.writeText(t.value);done();}
+  catch(e){t.focus();t.select();try{if(document.execCommand("copy")){done();return;}}catch(x){}toast("Press and hold the text to copy it.");}
+}
+async function askShare(){
+  const v=$("#ask-text").value;
+  if(IN_APP&&AndroidApp.shareText){AndroidApp.shareText(v);return;}
+  if(navigator.share){try{await navigator.share({text:v});}catch(e){}return;}
+  askCopy();
 }
 
 function settingsView(){
@@ -1945,7 +2189,12 @@ ${H("Reading a chart",`<ul>
 <li>Tap a dot: it turns into a <b>big dot</b> with a dashed line, and the run and value show above the chart. Tap a <b>circled</b> (flagged) dot and a card opens under the chart with the usual range, <b>Open flight</b> and <b>Seen it</b>.</li>
 <li>A <b>circled dot</b> is outside the band: a <b>trend flag</b>. <b>Amber</b> = a note (outside 2σ); <b>red</b> = check before the next flight (outside 3σ, which normal flights almost never reach). One amber flag can just be an unusual day (a cold first start, hot weather, a different fuel batch); the same figure drifting for several flights, or any red one, is the thing to act on.</li>
 <li>The band only appears once a model has 5 earlier flights, so flags start from the 6th flight shown.</li>
-<li><b>Tap a dot</b> for a card under the chart: the value, the usual range, the run and date, <b>Open flight</b>, and for a flag <b>Seen it</b> (clears the warning strip on the Fleet page).</li></ul>`)}
+<li><b>Tap a dot</b> for a card under the chart: the value, the usual range, the run and date, <b>Open flight</b>, and for a flag <b>Seen it</b> (clears the warning strip on the Fleet page) and <b>Ask an AI</b>.</li></ul>`)}
+${H("Ask an AI",`<p>On a flagged dot's card, <b>Ask an AI</b> writes a question about that reading for you to paste into any AI you use, such as Claude, ChatGPT or Gemini. A free account is normally enough.</p>
+<ol><li>Tap what was happening at the time (wind, a hard climb, a cold first start…) and add a note if you like. It is kept with the flight on this phone, and shows on the flight's page. It isn't part of the backups.</li>
+<li>Check the turbine type. It is remembered for that model.</li>
+<li>Read the question, then <b>Copy</b> it and paste it into your AI, or <b>Share</b> it straight to the AI's app.</li></ol>
+<p>The app sends nothing itself, and your ECU's serial number isn't in the text. <b>AI advice can be wrong</b>, and JetTrace RC doesn't check it: treat the answer as a list of things to look at, not as proof that the engine is safe or faulty.</p>`)}
 ${H("The measures, and what a change can mean",`<ul>
 <li><b>Pump voltage in flight</b> - creeping up: fuel restriction (filter, kinked or hardening tubing, air leak) or a tiring pump.</li>
 <li><b>Start time, ignition to run</b> - getting longer: glow plug, starter, gas or fuel delivery at start.</li>
@@ -2147,7 +2396,7 @@ function helpView(){
 
 let toastT;
 function toast(msg){let t=$("#toast");if(!t){t=document.createElement("div");t.id="toast";
-  t.style.cssText="position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;z-index:9;max-width:90%";
+  t.style.cssText="position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;z-index:30;max-width:90%";
   document.body.appendChild(t);}t.textContent=msg;t.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>t.style.display="none",2500);}
 
 // ---------------------------------------------------------------- loading + status polling

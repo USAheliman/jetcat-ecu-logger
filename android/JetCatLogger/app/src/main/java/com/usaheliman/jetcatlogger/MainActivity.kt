@@ -155,7 +155,11 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Back goes from the pages to the home screen")
     override fun onBackPressed() {
         val w = webView
-        if (w != null) { if (w.canGoBack()) w.goBack() else showHome() } else super.onBackPressed()
+        if (w == null) { super.onBackPressed(); return }
+        // A screen the page has open over itself (Ask an AI) closes first.
+        w.evaluateJavascript("!!(window.pageBack&&pageBack())") { handled ->
+            if (handled != "true" && webView === w) { if (w.canGoBack()) w.goBack() else showHome() }
+        }
     }
 
     private fun onBleState(s: LoggerBle.State) {
@@ -478,6 +482,12 @@ class MainActivity : AppCompatActivity() {
             val path = uri.path ?: "/"
             val m = method.uppercase()
             if (!connected) { answerFromPhone(id, m, path, uri); return }
+            // A flight's log the phone already has comes from the phone: about 9 s each over Bluetooth.
+            // (When the logger has rebuilt a flight, keepFlights drops the phone's copy first.)
+            if (m == "GET" && path == "/api/flight.csv" && !viewOnly) {
+                val have = uri.getQueryParameter("key")?.let { store.csv(it) }
+                if (have != null) { resolveJs(id, 200, "text/csv", have); return }
+            }
             // A model photo the phone already has (same size as the logger says it holds) comes
             // from the phone: 30-40 KB over Bluetooth held up the app for ~20 s each time it opened.
             if (m == "GET" && path == "/api/photo" && !viewOnly) {
@@ -861,6 +871,19 @@ class MainActivity : AppCompatActivity() {
         /** The pages' CSV exports: a WebView can't download, so hand the file to the share sheet. */
         @JavascriptInterface fun saveFile(name: String, text: String) =
             shareFile(name, text.toByteArray(), "text/csv")
+        /** Plain text from the pages (Ask an AI): to another app, or the clipboard. */
+        @JavascriptInterface fun shareText(text: String) = runOnUiThread {
+            runCatching {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text)
+                }, "Send to your AI"))
+            }.onFailure { toast("Could not share: ${it.message}") }
+        }
+        @JavascriptInterface fun copyText(text: String) = runOnUiThread {
+            runCatching {
+                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("JetTrace RC", text))
+            }.onFailure { toast("Could not copy: ${it.message}") }
+        }
         // Binary files from the pages (the Excel workbooks), sent as base64.
         @JavascriptInterface fun saveFileB64(name: String, b64: String, mime: String) {
             val bytes = runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }
