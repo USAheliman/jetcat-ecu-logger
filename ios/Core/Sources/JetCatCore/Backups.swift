@@ -307,16 +307,18 @@ final class Backups {
                 let add = theirs.filter { mine[$0.key] == nil }
                 if !add.isEmpty { store.putHeliInfo(add) }
             }
+            let notes = JSON.dict(files["notes.json"]).map { store.addNotes($0) } ?? 0
             for (rel, b) in files where rel.hasPrefix("photos/") && rel.hasSuffix(".b64") {
                 let serial = String(rel.dropFirst("photos/".count).dropLast(4))
                 if store.photoLen(serial) == 0 { store.putPhoto(serial, b) }
             }
             store.flush()
             if added > 0 { backupIfChanged() }
-            let msg: String
+            var msg: String
             if added == 0 && already > 0 { msg = "All \(already) flights in that backup are already on this phone." }
             else if already > 0 { msg = "Restored \(added) flights (\(already) were already on this phone)." }
             else { msg = "Restored \(added) flights." }
+            if notes > 0 { msg += " Notes added for \(notes) flight\(notes == 1 ? "" : "s")." }
             return RestoreResult(ok: true, message: msg, flightsAdded: added, phone: info["phone"] as? JSONDict)
         }
     }
@@ -338,13 +340,14 @@ final class Backups {
     JetTrace RC backup
     ====================
     Everything the JetTrace RC app keeps on the phone: every flight downloaded from the
-    logger, model names, service details and model photos.
+    logger, model names, service details, model photos and your notes.
 
       flights/<key>.json    a flight's summary (key = ECU serial - run number)
       flights/<key>.csv     the flight's second-by-second log (opens in Excel)
       flights/<key>.raw.gz  the complete log as the ECU sent it (any unzip tool opens it)
       helis.json            model names, by ECU serial
       heliinfo.json         service details per model
+      notes.json            your notes on flights, and turbine types
       photos/<serial>.b64   model photos (JPEG, base64 text)
       backup.json           what is in this backup, with a fingerprint of every file
 

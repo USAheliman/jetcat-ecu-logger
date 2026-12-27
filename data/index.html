@@ -924,16 +924,35 @@ const ASK_KIND={max_egt_c:"event",min_flight_rpm:"event",start_s:"start",peak_st
 const askGroup=key=>ASK_KIND[key]==="start"?"start":"flight";
 const ASK_CHOICES={flight:["Windy or gusty","Hard climb or big collective","Fast or aerobatic flying","Steady flight","Nothing unusual","Not sure"],
   start:["First start of the day","Cold weather","Hot weather","Restart, engine still warm","Nothing unusual","Not sure"]};
-// The pilot's own account, kept per flight on this phone / in this browser:
+// The pilot's own account, kept per flight on this phone / in this browser. The phone apps also
+// keep it as a file with the flights, so it is in the backups:
 // notes[flight key][start|flight] = {c:[choices], t:"free text"}.
 let notes={};try{notes=JSON.parse(localStorage.getItem("jcl.notes")||"{}")||{};}catch(e){}
 let turbines={};try{turbines=JSON.parse(localStorage.getItem("jcl.turbines")||"{}")||{};}catch(e){}
+// Adds what the app's file has and this page hasn't (first start on a new phone, or a restore),
+// and hands the app whatever it hasn't got.
+let notesT=null;
+function loadNotes(){
+  if(!IN_APP||!AndroidApp.notes)return;
+  let o={};try{o=JSON.parse(AndroidApp.notes())||{};}catch(e){}
+  notes={...(o.flights||{}),...notes}; turbines={...(o.turbines||{}),...turbines};
+  saveNotes(true);
+}
+function saveNotes(now){
+  try{localStorage.setItem("jcl.notes",JSON.stringify(notes));localStorage.setItem("jcl.turbines",JSON.stringify(turbines));}catch(e){}
+  if(!IN_APP||!AndroidApp.putNotes)return;
+  clearTimeout(notesT);
+  const put=()=>{notesT=null;AndroidApp.putNotes(JSON.stringify({flights:notes,turbines}));};
+  if(now)put();else notesT=setTimeout(put,500);      // not for every letter typed
+}
+window.notesRestored=loadNotes;
+loadNotes();
 function noteOf(fk,g){const n=(notes[fk]||{})[g];return n?[...(n.c||[]),(n.t||"").trim()].filter(Boolean).join("; "):"";}
 function setNote(fk,g,n){
   const o=notes[fk]=notes[fk]||{};
   if(n.c.length||n.t.trim())o[g]=n;else delete o[g];
   if(!Object.keys(o).length)delete notes[fk];
-  try{localStorage.setItem("jcl.notes",JSON.stringify(notes));}catch(e){}
+  saveNotes();
 }
 function turbineOf(f){return turbines[f.serial]||(f.turbine_type||"").trim();}
 
@@ -1085,7 +1104,7 @@ function askPrompt(a){
     "- Copy times and values exactly from the data. Use the differences already worked out; do not recalculate them.",
     "- Do not invent manufacturer limits.","- Say which points are general knowledge rather than from this data.",
     "- Do not say it is safe to fly.","- Do not suggest changing ECU settings or opening the engine.",
-    "- Ask the owner up to 3 questions if the answers would change your conclusion.");
+    "- Ask the owner up to 3 questions if the answers would change your conclusion."+(said?" Do not ask about anything the owner has already said above.":""));
   return out.join("\n");
 }
 
@@ -1114,8 +1133,7 @@ async function askAI(fk,key){
   document.body.appendChild(el); document.body.style.overflow="hidden";
   const note=$("#ask-note"); note.value=a.note.t;
   note.oninput=()=>{a.note.t=note.value;setNote(fk,g,a.note);askRefresh();};
-  $("#ask-turb").oninput=e=>{const v=e.target.value.trim();if(v)turbines[f.serial]=v;else delete turbines[f.serial];
-    try{localStorage.setItem("jcl.turbines",JSON.stringify(turbines));}catch(x){}askRefresh();};
+  $("#ask-turb").oninput=e=>{const v=e.target.value.trim();if(v)turbines[f.serial]=v;else delete turbines[f.serial];saveNotes();askRefresh();};
   askChips();
   // Logs: this flight, the previous one, and for a start up to 10 starts before and 5 after.
   const i=list.indexOf(f), near=ASK_KIND[key]==="start"?[...list.slice(Math.max(0,i-10),i),...list.slice(i+1,i+6)]:[];
@@ -1134,10 +1152,17 @@ function askPick(i){
   setNote(ask.f.key,ask.g,n); askChips(); askRefresh();
 }
 function askRefresh(){if(ask&&ask.ready)$("#ask-text").value=askPrompt(ask);}
-function closeAsk(){if(!ask)return false;ask.el.remove();ask=null;document.body.style.overflow="";
+function closeAsk(){if(!ask)return false;if(notesT)saveNotes(true);ask.el.remove();ask=null;document.body.style.overflow="";
   if(tab==="trends"&&trendPick)document.querySelectorAll("canvas[id^=t-]").forEach(c=>{if(c.id==="t-"+trendPick.key&&c._card)c._card();});return true;}
-// Android's back button: closes this screen first.
-window.pageBack=()=>closeAsk();
+// Android's back: closes what is open, one level at a time. False = nothing open, so the app goes
+// back to its home screen.
+window.pageBack=()=>{
+  if(closeAsk())return true;
+  if(tab==="help"&&(helpFrom||helpTopic!=="overview")){backFromHelp();return true;}
+  if(tab==="flights"&&detailKey){closeFlight();return true;}
+  if(tab==="fleet"&&fleetSerial){closeModel();return true;}
+  return false;
+};
 async function askCopy(){
   const t=$("#ask-text"), done=()=>toast("Copied. Paste it into your AI.");
   if(IN_APP&&AndroidApp.copyText){AndroidApp.copyText(t.value);done();return;}
@@ -1478,7 +1503,7 @@ async function saveWifi(){
 async function downloadNow(){try{await post("/api/download");toast("Downloading…");}catch(e){toast(e.message);}}
 async function deleteFlight(key){
   if(!confirm(IN_APP?"Delete this flight from the logger and this phone? Older backups still have it.":"Delete this flight from the logger? Export it first if you want to keep it."))return;
-  try{await post("/api/delete",{key});detailKey=null;await loadFlights();toast("Deleted");}catch(e){toast(e.message);}
+  try{await post("/api/delete",{key});if(notes[key]){delete notes[key];saveNotes(true);}detailKey=null;await loadFlights();toast("Deleted");}catch(e){toast(e.message);}
 }
 function saveFile(name,text){
   if(IN_APP){AndroidApp.saveFile(name,text);return;}   // WebView cannot download a blob: the app shares it
@@ -2191,7 +2216,7 @@ ${H("Reading a chart",`<ul>
 <li>The band only appears once a model has 5 earlier flights, so flags start from the 6th flight shown.</li>
 <li><b>Tap a dot</b> for a card under the chart: the value, the usual range, the run and date, <b>Open flight</b>, and for a flag <b>Seen it</b> (clears the warning strip on the Fleet page) and <b>Ask an AI</b>.</li></ul>`)}
 ${H("Ask an AI",`<p>On a flagged dot's card, <b>Ask an AI</b> writes a question about that reading for you to paste into any AI you use, such as Claude, ChatGPT or Gemini. A free account is normally enough.</p>
-<ol><li>Tap what was happening at the time (wind, a hard climb, a cold first start…) and add a note if you like. It is kept with the flight on this phone, and shows on the flight's page. It isn't part of the backups.</li>
+<ol><li>Tap what was happening at the time (wind, a hard climb, a cold first start…) and add a note if you like. It is kept with the flight, shows on the flight's page and is included in the app's backups.</li>
 <li>Check the turbine type. It is remembered for that model.</li>
 <li>Read the question, then <b>Copy</b> it and paste it into your AI, or <b>Share</b> it straight to the AI's app.</li></ol>
 <p>The app sends nothing itself, and your ECU's serial number isn't in the text. <b>AI advice can be wrong</b>, and JetTrace RC doesn't check it: treat the answer as a list of things to look at, not as proof that the engine is safe or faulty.</p>`)}
@@ -2234,7 +2259,7 @@ ${H("Phone app (in the app only)",`<ul>
 <li><b>OneDrive</b> (when your version of the app has it set up) - sign in to have every new flight copied to your OneDrive automatically (an Excel workbook plus the logs). <b>Upload now</b> sends anything waiting.</li>
 <li><b>Loggers</b> (top of the page, or Settings &gt; Phone app &gt; Loggers…) - back to the app's home screen to connect to a different logger or view the phone's copies.</li></ul>`)}
 ${H("Backups (in the app only)",`<p>The phone keeps every flight, even after the logger has made room by removing old ones, so the phone is where all your data is. The app backs it up by itself:</p><ul>
-<li>After new flights arrive it makes a backup: one .zip file with every flight, log, model name, service detail and photo.</li>
+<li>After new flights arrive it makes a backup: one .zip file with every flight, log, model name, service detail, photo and note.</li>
 <li>It keeps <b>three</b>: the <b>newest</b>, one about a <b>week</b> old and one about a <b>month</b> old, so a problem can't spoil all of them.</li>
 <li>Before each backup it checks every file is exactly as it arrived and that no flight has gone missing. If something is wrong it <b>stops</b>, keeps the old backups and shows the problem here. <b>Check again</b> re-runs the check; <b>Files are OK</b> accepts the phone's files as they are (use it only if you know why, for example after deleting flights yourself).</li></ul>
 <p>The backups are on the phone, so to be safe if the phone is lost or broken, copy one somewhere else:</p><ul>

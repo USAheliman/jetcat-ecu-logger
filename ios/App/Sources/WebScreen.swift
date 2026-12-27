@@ -60,6 +60,8 @@ struct WebScreen: UIViewRepresentable {
         backupNow: function(){ call('backupNow'); },
         backupAccept: function(){ call('backupAccept'); },
         saveFile: function(name, text){ call('saveFile', [String(name), String(text)]); },
+        notes: function(){ return JSON.stringify(st().notes || {}); },
+        putNotes: function(j){ call('putNotes', [String(j)]); },
         shareText: function(text){ call('shareText', [String(text)]); },
         copyText: function(text){ call('copyText', [String(text)]); },
         saveFileB64: function(name, b64, mime){ call('saveFileB64', [String(name), String(b64), String(mime||'')]); },

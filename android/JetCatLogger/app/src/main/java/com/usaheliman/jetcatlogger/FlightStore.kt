@@ -30,6 +30,9 @@ class FlightStore(val root: File, val clock: () -> Long = { System.currentTimeMi
     // Copies of the logger's per-model service details and photos (Fleet page), for viewing
     // with the logger off. Kept for models the logger doesn't know (e.g. after a restore).
     private val heliInfoFile = File(root, "heliinfo.json")
+    // The pilot's own notes and the turbine types typed on the pages (Ask an AI):
+    // {"flights": {key: {"start"|"flight": {"c": [choices], "t": text}}}, "turbines": {serial: type}}
+    private val notesFile = File(root, "notes.json")
     private val photoDir = File(root, "photos").apply { mkdirs() }
     val manifest = Manifest(root, clock)
 
@@ -164,6 +167,27 @@ class FlightStore(val root: File, val clock: () -> Long = { System.currentTimeMi
     @Synchronized fun photoSerials(): List<String> =
         photoDir.listFiles { f -> f.isFile && f.name.endsWith(".b64") }?.map { it.name.removeSuffix(".b64") }?.sorted() ?: emptyList()
 
+    @Synchronized fun notes(): JSONObject =
+        runCatching { JSONObject(notesFile.readText()) }.getOrElse { JSONObject() }
+    /** Replaces the notes with the pages' copy. */
+    @Synchronized fun putNotes(o: JSONObject) {
+        val bytes = o.toString(1).toByteArray()
+        if (notesFile.isFile && notesFile.readBytes().contentEquals(bytes)) return
+        writeTracked("notes.json", bytes)
+    }
+    /** Adds notes and turbine types this phone hasn't got (from a backup); returns how many flights' notes. */
+    @Synchronized fun addNotes(theirs: JSONObject): Int {
+        val mine = notes()
+        var n = 0; var changed = false
+        for (part in listOf("flights", "turbines")) {
+            val from = theirs.optJSONObject(part) ?: continue
+            val to = mine.optJSONObject(part) ?: JSONObject().also { mine.put(part, it) }
+            from.keys().forEach { k -> if (!to.has(k)) { to.put(k, from.get(k)); changed = true; if (part == "flights") n++ } }
+        }
+        if (changed) putNotes(mine)
+        return n
+    }
+
     /** Every file the manifest tracks, relative to the app's storage. */
     @Synchronized fun file(rel: String) = File(root, rel)
 
@@ -176,6 +200,7 @@ class FlightStore(val root: File, val clock: () -> Long = { System.currentTimeMi
         photoDir.listFiles()?.forEach { f -> if (f.isFile && f.name.endsWith(".b64")) all.add("photos/${f.name}") }
         if (helisFile.isFile) all.add("helis.json")
         if (heliInfoFile.isFile) all.add("heliinfo.json")
+        if (notesFile.isFile) all.add("notes.json")
         for (rel in all) if (manifest.entry(rel) == null) {
             val k = rel.removePrefix("flights/").substringBefore('.')
             if (rel.startsWith("flights/") && manifest.isDeleted(k)) { File(root, rel).delete(); continue }

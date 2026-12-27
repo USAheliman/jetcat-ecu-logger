@@ -327,6 +327,7 @@ class Backups(
             theirs.keys().forEach { s -> if (!mine.has(s)) add.put(s, theirs.get(s)) }
             if (add.length() > 0) store.putHeliInfo(add)
         } }
+        val notes = files["notes.json"]?.let { b -> runCatching { store.addNotes(JSONObject(String(b))) }.getOrNull() } ?: 0
         for ((rel, b) in files) if (rel.startsWith("photos/") && rel.endsWith(".b64")) {
             val serial = rel.removePrefix("photos/").removeSuffix(".b64")
             if (store.photoLen(serial) == 0L) store.putPhoto(serial, b)
@@ -338,7 +339,7 @@ class Backups(
             already > 0 -> "Restored $added flights ($already were already on this phone)."
             else -> "Restored $added flights."
         }
-        return RestoreResult(true, msg, added, info.optJSONObject("phone"))
+        return RestoreResult(true, msg + if (notes > 0) " Notes added for $notes flight${if (notes == 1) "" else "s"}." else "", added, info.optJSONObject("phone"))
     }
 
     // ── helpers ─────────────────────────────────────────────────────
@@ -361,13 +362,14 @@ class Backups(
             JetTrace RC backup
             ====================
             Everything the JetTrace RC app keeps on the phone: every flight downloaded from the
-            logger, model names, service details and model photos.
+            logger, model names, service details, model photos and your notes.
 
               flights/<key>.json    a flight's summary (key = ECU serial - run number)
               flights/<key>.csv     the flight's second-by-second log (opens in Excel)
               flights/<key>.raw.gz  the complete log as the ECU sent it (any unzip tool opens it)
               helis.json            model names, by ECU serial
               heliinfo.json         service details per model
+              notes.json            your notes on flights, and turbine types
               photos/<serial>.b64   model photos (JPEG, base64 text)
               backup.json           what is in this backup, with a fingerprint of every file
 

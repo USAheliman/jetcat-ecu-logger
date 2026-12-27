@@ -390,6 +390,7 @@ final class AppModel: NSObject, ObservableObject {
         ["version": appVersion,
          "appStore": Self.isAppStore,
          "backup": backups.status(),
+         "notes": store.notes(),
          "onedrive": ["ios": true, "configured": false, "flights": store.count()]]
     }
 
@@ -417,6 +418,7 @@ final class AppModel: NSObject, ObservableObject {
         case "backupAccept":
             DispatchQueue.global().async { let r = self.backups.acceptCurrentFiles(); self.toast(r.message); DispatchQueue.main.async { self.pageRefresh() } }
         case "saveFile": shareData(name: s(0), data: Data(s(1).utf8))
+        case "putNotes": if let o = JSON.dict(Data(s(0).utf8)) { store.putNotes(o) }
         case "shareText":
             let text = s(0)
             DispatchQueue.main.async { self.present(UIActivityViewController(activityItems: [text], applicationActivities: nil)) }
@@ -501,8 +503,8 @@ final class AppModel: NSObject, ObservableObject {
                         preferredStyle: .alert)
                     a.addAction(UIAlertAction(title: "OK", style: .default))
                     self.present(a)
-                    self.js("if(window.reloadAll)reloadAll()")
-                    self.pageRefresh()
+                    self.pageRefresh()               // first: it hands the page the restored notes
+                    self.js("if(window.notesRestored)notesRestored();if(window.reloadAll)reloadAll()")
                 }
             }
         }

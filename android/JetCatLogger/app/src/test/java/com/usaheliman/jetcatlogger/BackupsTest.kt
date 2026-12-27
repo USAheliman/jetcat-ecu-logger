@@ -122,6 +122,29 @@ class BackupsTest {
         assertEquals("A3F7", r.phone!!.getJSONArray("owned").getString(0))
     }
 
+    @Test fun notesTravelWithTheBackup() {
+        fun notes(vararg f: Pair<String, String>) = JSONObject().put("turbines", JSONObject().put("3934", "JetCat PHT3"))
+            .put("flights", JSONObject().also { o -> f.forEach { (k, t) -> o.put(k, JSONObject().put("flight", JSONObject().put("t", t))) } })
+        fun text(s: FlightStore, k: String) = s.notes().getJSONObject("flights").getJSONObject(k).getJSONObject("flight").getString("t")
+        val s = store(); val b = Backups(s, "test") { now }
+        addFlight(s, "3934-0001"); addFlight(s, "3934-0002")
+        assertTrue(b.backupIfChanged().made)
+        s.putNotes(notes("3934-0001" to "windy", "3934-0002" to "calm"))
+        assertTrue(b.backupIfChanged().made)               // a note alone makes a new backup
+        s.putNotes(notes("3934-0001" to "windy", "3934-0002" to "calm"))
+        assertFalse(b.backupIfChanged().made)              // unchanged
+        val out = b.exportCopy(tmp())!!
+
+        val s2 = store(); val b2 = Backups(s2, "test") { now }
+        s2.putNotes(JSONObject().put("flights", JSONObject().put("3934-0002", JSONObject().put("flight", JSONObject().put("t", "mine")))))
+        val r = b2.restore(out.inputStream())
+        assertTrue(r.message, r.ok && r.message.endsWith("Notes added for 1 flight."))
+        assertEquals("windy", text(s2, "3934-0001"))
+        assertEquals("mine", text(s2, "3934-0002"))        // this phone's own note is kept
+        assertEquals("JetCat PHT3", s2.notes().getJSONObject("turbines").getString("3934"))
+        assertTrue(b2.backupIfChanged().ok)
+    }
+
     @Test fun restoreOntoNewPhone() {
         val s = store(); val b = Backups(s, "1.2.0") { now }
         addFlight(s, "3934-0001"); addFlight(s, "3934-0002"); addFlight(s, "1111-0007", raw = false)

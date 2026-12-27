@@ -104,6 +104,7 @@ class MainActivity : AppCompatActivity() {
             toast = { m -> runOnUiThread { toast(m) } })
         root = FrameLayout(this)
         setContentView(root)
+        onBackPressedDispatcher.addCallback(this, back)
         // Android 15 draws apps edge to edge (under the status and navigation bars): keep the
         // home screen and the pages clear of them, and of any camera cut-out. Edge to edge, the
         // keyboard no longer shrinks the window by itself, so its height is padded too (or it
@@ -152,13 +153,22 @@ class MainActivity : AppCompatActivity() {
         if (webView == null) ble.stopScan()
     }
 
-    @Deprecated("Back goes from the pages to the home screen")
-    override fun onBackPressed() {
-        val w = webView
-        if (w == null) { super.onBackPressed(); return }
-        // A screen the page has open over itself (Ask an AI) closes first.
-        w.evaluateJavascript("!!(window.pageBack&&pageBack())") { handled ->
-            if (handled != "true" && webView === w) { if (w.canGoBack()) w.goBack() else showHome() }
+    /** Back (button or edge swipe): up one level in the pages, then the home screen, then out of
+     *  the app. A dispatcher callback, because apps that target Android 16 no longer get
+     *  onBackPressed() there: every back swipe closed the app. */
+    private val back = object : androidx.activity.OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            val w = webView
+            if (w == null) {                 // home screen: leave the app, as Android normally does
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+                return
+            }
+            // The page closes what it has open (Ask an AI, a flight, a model, help) and says so.
+            w.evaluateJavascript("!!(window.pageBack&&pageBack())") { handled ->
+                if (handled != "true" && webView === w) showHome()
+            }
         }
     }
 
@@ -762,7 +772,7 @@ class MainActivity : AppCompatActivity() {
             AlertDialog.Builder(this).setTitle(if (r.ok) "Restore backup" else "Restore failed")
                 .setMessage(r.message + if (tookOwner) "\n\nThis phone now owns the same loggers as the phone that made the backup." else "")
                 .setPositiveButton("OK", null).show()
-            webView?.evaluateJavascript("if(window.reloadAll)reloadAll()", null)
+            webView?.evaluateJavascript("if(window.notesRestored)notesRestored();if(window.reloadAll)reloadAll()", null)
             pageRefresh()
         }
     }
@@ -871,6 +881,9 @@ class MainActivity : AppCompatActivity() {
         /** The pages' CSV exports: a WebView can't download, so hand the file to the share sheet. */
         @JavascriptInterface fun saveFile(name: String, text: String) =
             shareFile(name, text.toByteArray(), "text/csv")
+        /** The pilot's notes and turbine types, kept with the flights so they are backed up. */
+        @JavascriptInterface fun notes(): String = store.notes().toString()
+        @JavascriptInterface fun putNotes(json: String) { runCatching { store.putNotes(JSONObject(json)) } }
         /** Plain text from the pages (Ask an AI): to another app, or the clipboard. */
         @JavascriptInterface fun shareText(text: String) = runOnUiThread {
             runCatching {

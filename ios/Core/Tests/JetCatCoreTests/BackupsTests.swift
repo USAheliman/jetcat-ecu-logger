@@ -146,6 +146,31 @@ final class BackupsTests: XCTestCase {
         XCTAssertFalse(b.backupIfChanged().ok)
     }
 
+    func testNotesTravelWithTheBackup() {
+        func note(_ t: String) -> JSONDict { ["flight": ["t": t]] }
+        func text(_ s: FlightStore, _ k: String) -> String? {
+            (((s.notes()["flights"] as? JSONDict)?[k] as? JSONDict)?["flight"] as? JSONDict)?["t"] as? String
+        }
+        let s = store(), b = backups(s)
+        addFlight(s, "3934-0001"); addFlight(s, "3934-0002")
+        XCTAssertTrue(b.backupIfChanged().made)
+        let mine: JSONDict = ["flights": ["3934-0001": note("windy"), "3934-0002": note("calm")], "turbines": ["3934": "JetCat PHT3"]]
+        s.putNotes(mine)
+        XCTAssertTrue(b.backupIfChanged().made)            // a note alone makes a new backup
+        s.putNotes(mine)
+        XCTAssertFalse(b.backupIfChanged().made)           // unchanged
+        let out = b.exportCopy(into: tmp())!
+
+        let s2 = store(), b2 = backups(s2)
+        s2.putNotes(["flights": ["3934-0002": note("mine")]])
+        let r = b2.restore(try! Data(contentsOf: out))
+        XCTAssertTrue(r.ok && r.message.hasSuffix("Notes added for 1 flight."), r.message)
+        XCTAssertEqual(text(s2, "3934-0001"), "windy")
+        XCTAssertEqual(text(s2, "3934-0002"), "mine")      // this phone's own note is kept
+        XCTAssertEqual((s2.notes()["turbines"] as? JSONDict)?["3934"] as? String, "JetCat PHT3")
+        XCTAssertTrue(b2.backupIfChanged().ok)
+    }
+
     func testRestoreOntoNewPhone() {
         let s = store(), b = backups(s, "1.2.0")
         addFlight(s, "3934-0001"); addFlight(s, "3934-0002"); addFlight(s, "1111-0007", raw: false)

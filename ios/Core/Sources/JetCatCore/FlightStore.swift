@@ -43,6 +43,8 @@ final class FlightStore {
     private let photoDir: URL
     private let helisFile: URL
     private let heliInfoFile: URL
+    /// The pilot's notes and turbine types from the pages (Ask an AI), as Android's notes.json.
+    private let notesFile: URL
     let lock = NSRecursiveLock()
     private let fm = FileManager.default
 
@@ -53,6 +55,7 @@ final class FlightStore {
         photoDir = root.appendingPathComponent("photos")
         helisFile = root.appendingPathComponent("helis.json")
         heliInfoFile = root.appendingPathComponent("heliinfo.json")
+        notesFile = root.appendingPathComponent("notes.json")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: photoDir, withIntermediateDirectories: true)
         manifest = Manifest(root: root, clock: clock)
@@ -192,6 +195,32 @@ final class FlightStore {
         sync { ((try? fm.contentsOfDirectory(atPath: photoDir.path)) ?? []).filter { $0.hasSuffix(".b64") }.map { String($0.dropLast(4)) }.sorted() }
     }
 
+    func notes() -> JSONDict { sync { JSON.dict(try? Data(contentsOf: notesFile)) ?? [:] } }
+    /// Replaces the notes with the pages' copy.
+    func putNotes(_ o: JSONDict) {
+        sync {
+            let bytes = JSON.data(o)
+            if (try? Data(contentsOf: notesFile)) != bytes { writeTracked("notes.json", bytes) }
+        }
+    }
+    /// Adds notes and turbine types this phone hasn't got (from a backup); returns how many flights' notes.
+    @discardableResult func addNotes(_ theirs: JSONDict) -> Int {
+        sync {
+            var mine = notes(), n = 0, changed = false
+            for part in ["flights", "turbines"] {
+                guard let from = theirs[part] as? JSONDict else { continue }
+                var to = mine[part] as? JSONDict ?? [:]
+                for (k, v) in from where to[k] == nil {
+                    to[k] = v; changed = true
+                    if part == "flights" { n += 1 }
+                }
+                mine[part] = to
+            }
+            if changed { putNotes(mine) }
+            return n
+        }
+    }
+
     /// Files the manifest doesn't know yet: fingerprint them now. Returns how many.
     @discardableResult func adoptUntracked() -> Int {
         sync {
@@ -200,6 +229,7 @@ final class FlightStore {
             for n in (try? fm.contentsOfDirectory(atPath: photoDir.path)) ?? [] where n.hasSuffix(".b64") { all.append("photos/\(n)") }
             if isFile(helisFile) { all.append("helis.json") }
             if isFile(heliInfoFile) { all.append("heliinfo.json") }
+            if isFile(notesFile) { all.append("notes.json") }
             var n = 0
             for rel in all where manifest.entry(rel) == nil {
                 let k = String(rel.dropFirst("flights/".count).prefix { $0 != "." })
