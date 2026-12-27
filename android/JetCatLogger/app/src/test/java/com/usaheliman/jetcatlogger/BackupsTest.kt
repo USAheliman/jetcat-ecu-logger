@@ -175,13 +175,21 @@ class BackupsTest {
         val s = store(); val b = Backups(s, "t") { now }
         addFlight(s, "3934-0001")
         assertTrue(b.backupIfChanged().made)
-        val bytes = b.file("daily").readBytes()
-        // flip a byte inside the stored data
-        val i = bytes.size / 3; bytes[i] = (bytes[i].toInt() xor 0x55).toByte()
+        val good = b.file("daily").readBytes()
         val s2 = store(); val b2 = Backups(s2, "t") { now }
-        val r = b2.restore(bytes.inputStream())
-        assertFalse(r.ok)
-        assertEquals(0, s2.count())
+        // Damage the stored data of a flight file, then of the README: a byte in the middle of the
+        // entry, found from its local header (30 bytes, name, extra field). A fixed place in the
+        // file can land on a header field nobody reads, such as a timestamp.
+        for (name in listOf("flights/3934-0001.raw.gz", "README.txt")) {
+            val at = String(good, Charsets.ISO_8859_1).indexOf(name) - 30
+            val u16 = { i: Int -> (good[i].toInt() and 255) or ((good[i + 1].toInt() and 255) shl 8) }
+            val csize = ZipFile(b.file("daily")).use { it.getEntry(name).compressedSize.toInt() }
+            val bytes = good.copyOf()
+            val i = at + 30 + u16(at + 26) + u16(at + 28) + csize / 2
+            bytes[i] = (bytes[i].toInt() xor 0x55).toByte()
+            assertFalse(name, b2.restore(bytes.inputStream()).ok)
+            assertEquals(0, s2.count())
+        }
         assertFalse(b2.restore("hello".byteInputStream()).ok)
     }
 
