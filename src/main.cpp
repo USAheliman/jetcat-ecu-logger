@@ -450,6 +450,9 @@ static bool reparseFlight(const String& key) {
 static const char* TREND_KEYS[] = {"mean_flight_pump_v", "start_s", "peak_start_egt_c", "mean_flight_egt_c",
                                    "max_egt_c", "mean_flight_rpm", "min_flight_rpm", "min_start_batt_v"};
 static const bool TREND_INFLIGHT[] = {true, false, false, true, true, true, true, false};
+// The usual range is never narrower than the average ± this (same figures as METRICS in
+// data/index.html): a note needs at least this much, a check 1.5 times it.
+static const float TREND_MIN_WIDTH[] = {0.03f, 5, 25, 10, 15, 100, 1000, 0.1f};
 static constexpr int TREND_WINDOW = 10, TREND_MIN = 5;
 
 static int trendEvaluate(const String& key, String& text) {
@@ -504,7 +507,7 @@ static int trendEvaluate(const String& key, String& text) {
         for (float p : prev) mean += p;
         mean /= prev.size();
         for (float p : prev) ss += (p - mean) * (p - mean);
-        double sd = sqrt(ss / (prev.size() - 1));
+        double sd = std::max(sqrt(ss / (prev.size() - 1)), (double)TREND_MIN_WIDTH[m] / 2);
         double v = cur.v[m];
         if (v >= mean - 2 * sd && v <= mean + 2 * sd) continue;
         int l = (v < mean - 3 * sd || v > mean + 3 * sd) ? 2 : 1;
