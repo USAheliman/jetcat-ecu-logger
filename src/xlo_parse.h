@@ -52,14 +52,29 @@ struct RunSummary {
     int32_t maxEgt = -1;      // max EGT in Run
     float   minStartBatt = 0; // min battery before Run
     float   maxPump = 0;
-    int32_t minRunRpm = -1;   // min RPM at >= 90 % throttle in Run, after 30 s settle
-    // Means over "flight" rows: state 11, throttle >= 90 %, more than 30 s after Run.
+    int32_t minRunRpm = -1;   // min RPM over the flight rows (see flightRows)
+    // Means over the flight rows (see flightRows).
     int32_t flightSecs = 0;   // rows counted at flight throttle (all of Run with THR >= 90)
     float   meanFlightRpm = 0;
     float   meanFlightEgt = 0;
     float   meanFlightPump = 0;   // the pump-wear trend metric
 };
 RunSummary summariseRun(const XloRun& run);
+
+// Version of the rule below, stored in each flight's summary as "flight_rule". Summaries
+// without it were made with rule 1 (everything at >= 90 % throttle from 30 s after Run), which
+// counted a late or second spool-up as flight: run 562 showed 33,400 rpm for a real 90,550.
+constexpr int kFlightRule = 2;
+// Which rows count as flight: Run, throttle >= 90 %, more than 30 s after Run, and - after each
+// time the throttle is opened - only once the turbine has spooled up: set RPM within 1 % of
+// its highest in the run (the ECU has finished ramping it; RPM can overtake set RPM on the way
+// up), and RPM within 1 % of set RPM. Otherwise from 15 s after set RPM passed 90 % of its
+// highest, so a weak engine, or part throttle, still counts. Same rule as flightRows() in
+// data/index.html.
+std::vector<bool> flightRows(const XloRun& run, int32_t runT);
+
+// Reads back a CSV made by runToCsv.
+XloRun csvToRun(const std::string& csv);
 
 // CSV of a run, oldest first, header row included. AirSpd 65535 -> empty.
 std::string runToCsv(const XloRun& run);

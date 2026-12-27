@@ -151,6 +151,27 @@ XloResult parseXlo(const char* data, size_t len) {
     return res;
 }
 
+std::vector<bool> flightRows(const XloRun& run, int32_t runT) {
+    std::vector<bool> out(run.rows.size(), false);
+    if (runT < 0) return out;
+    int32_t top = 0;
+    for (const auto& r : run.rows)
+        if (r.state == 11 && r.thr >= 90 && r.setRpm > top) top = r.setRpm;
+    bool up = false;          // spooled up since the throttle was opened
+    int32_t setSince = -1;    // when set RPM reached 90 % of its highest
+    for (size_t i = 0; i < run.rows.size(); ++i) {
+        const XloRow& r = run.rows[i];
+        if (r.state != 11 || r.thr < 90) { up = false; setSince = -1; continue; }
+        if (!up && (int64_t)r.setRpm * 10 >= (int64_t)top * 9) {
+            if (setSince < 0) setSince = r.time;
+            up = ((int64_t)r.setRpm * 100 >= (int64_t)top * 99 && (int64_t)r.rpm * 100 >= (int64_t)r.setRpm * 99) ||
+                 r.time - setSince >= 15;
+        }
+        out[i] = up && r.time > runT + 30;
+    }
+    return out;
+}
+
 RunSummary summariseRun(const XloRun& run) {
     RunSummary s;
     if (run.rows.empty()) return s;
@@ -165,7 +186,9 @@ RunSummary summariseRun(const XloRun& run) {
     bool battSet = false;
     double sumRpm = 0, sumEgt = 0, sumPump = 0;
     long nFlight = 0;
-    for (const auto& r : run.rows) {
+    const std::vector<bool> inFlight = flightRows(run, s.runT);
+    for (size_t i = 0; i < run.rows.size(); ++i) {
+        const XloRow& r = run.rows[i];
         bool beforeRun = (s.runT < 0) || (r.time < s.runT);
         if (beforeRun) {
             if (r.egt > s.peakStartEgt) s.peakStartEgt = r.egt;
@@ -173,7 +196,7 @@ RunSummary summariseRun(const XloRun& run) {
         }
         if (r.state == 11 && r.egt > s.maxEgt) s.maxEgt = r.egt;
         if (r.state == 11 && r.thr >= 90) s.flightSecs++;
-        if (r.state == 11 && r.thr >= 90 && s.runT >= 0 && r.time > s.runT + 30) {
+        if (inFlight[i]) {
             if (s.minRunRpm < 0 || r.rpm < s.minRunRpm) s.minRunRpm = r.rpm;
             sumRpm += r.rpm; sumEgt += r.egt; sumPump += r.pump; ++nFlight;
         }
@@ -199,4 +222,30 @@ std::string runToCsv(const XloRun& run) {
         out += buf;
     }
     return out;
+}
+
+XloRun csvToRun(const std::string& csv) {
+    XloRun run;
+    size_t a = csv.find('\n');                       // skip the header row
+    while (a != std::string::npos && ++a < csv.size()) {
+        size_t b = csv.find('\n', a);
+        std::string line = csv.substr(a, b == std::string::npos ? b : b - a);
+        a = b;
+        long t, rpm, set, egt, setSpd = 0;
+        float pump, batt;
+        int state, thr, aux;
+        int n = 0;
+        if (std::sscanf(line.c_str(), "%ld,%ld,%ld,%ld,%f,%d,%d,%d,%f,%n", &t, &rpm, &set, &egt,
+                        &pump, &state, &thr, &aux, &batt, &n) != 9 || n == 0) continue;
+        XloRow r{};
+        r.time = t; r.rpm = rpm; r.setRpm = set; r.egt = egt; r.pump = pump;
+        r.state = (int16_t)state; r.thr = (int16_t)thr; r.aux = (int16_t)aux; r.batt = batt;
+        const char* p = line.c_str() + n;              // airspeed (may be empty), set speed
+        r.airSpd = *p == ',' ? 65535 : std::strtol(p, nullptr, 10);
+        p = std::strchr(p, ',');
+        if (p) setSpd = std::strtol(p + 1, nullptr, 10);
+        r.setSpd = setSpd;
+        run.rows.push_back(r);
+    }
+    return run;
 }

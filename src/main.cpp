@@ -202,6 +202,7 @@ static bool saveFlight(const String& key, bool clockOk, time_t now, long sysTime
     j += "    \"min_flight_rpm\": " + String(s.minRunRpm) + ",\n";
     j += "    \"start_s\": " + String((s.ignitionT >= 0 && s.runT >= 0) ? s.runT - s.ignitionT : -1) + ",\n";
     j += "    \"flight_s\": " + String(s.flightSecs) + ",\n";
+    j += "    \"flight_rule\": " + String(kFlightRule) + ",\n";
     j += "    \"mean_flight_rpm\": " + String(s.meanFlightRpm, 0) + ",\n";
     j += "    \"mean_flight_egt_c\": " + String(s.meanFlightEgt, 1) + ",\n";
     j += "    \"mean_flight_pump_v\": " + String(s.meanFlightPump, 3) + "\n  },\n";
@@ -473,6 +474,20 @@ static int trendEvaluate(const String& key, String& text) {
         String j = store::readText("/flights/" + ks[i].second + ".json");
         V x; x.flew = jsonField(j, "mean_flight_rpm").toFloat() > 0;
         for (int m = 0; m < 8; ++m) { String f = jsonField(j, TREND_KEYS[m]); x.v[m] = f.length() ? f.toFloat() : -1; }
+        // Older summary whose lowest RPM looks like a spool-up (see kFlightRule): work the
+        // in-flight figures out again from the stored log. The stored summary is not changed,
+        // so the phone doesn't fetch the flight again. Order as TREND_KEYS.
+        std::string csv;
+        if (x.flew && jsonField(j, "flight_rule").toInt() < kFlightRule && x.v[6] < 0.95f * x.v[5] &&
+            store::readPart(ks[i].second, "csv", csv)) {
+            power::noteActivity();
+            XloRun run = csvToRun(csv);
+            if (!run.rows.empty()) {
+                RunSummary s = summariseRun(run);
+                x.flew = s.meanFlightRpm > 0;
+                x.v[0] = s.meanFlightPump; x.v[3] = s.meanFlightEgt; x.v[5] = s.meanFlightRpm; x.v[6] = s.minRunRpm;
+            }
+        }
         vals.push_back(x);
     }
     const V& cur = vals.back();

@@ -94,6 +94,50 @@ void test_wrap_row_later_than_newest_run() {
     TEST_ASSERT_EQUAL_INT32(115, r.runs.back().rows.back().time);
 }
 
+// Rows for the flight-rule tests: state 11 throughout.
+static XloRow fr(int t, int rpm, int set, int thr) {
+    XloRow r{}; r.time = t; r.rpm = rpm; r.setRpm = set; r.thr = (int16_t)thr; r.state = 11; r.egt = 400; r.pump = 1.3f;
+    return r;
+}
+// A second spool-up after a mid-flight return to idle (as runs 559, 562 and 563) must not
+// count as flight; a real dip in flight must.
+void test_spool_up_is_not_flight() {
+    XloRun run;
+    int t = 0;
+    for (; t < 40; ++t) run.rows.push_back(fr(t, 33000, 33000, 19));
+    for (int cycle = 0; cycle < 2; ++cycle) {
+        run.rows.push_back(fr(t++, 33000, 33000, 98));                       // set RPM not moving yet
+        for (int k = 1; k <= 17; ++k) run.rows.push_back(fr(t++, 33000 + 2900 * k, 33000 + 3025 * k, 98));
+        run.rows.push_back(fr(t++, 86000, 85000, 98)); run.rows.push_back(fr(t++, 86500, 88000, 98));  // RPM overtakes the ramp
+        run.rows.push_back(fr(t++, 93400, 93500, 98));
+        for (int k = 0; k < 60; ++k) run.rows.push_back(fr(t++, k == 30 ? 88600 : 93500, 93500, 98));
+        for (int k = 0; k < 20; ++k) run.rows.push_back(fr(t++, 33000, 33000, 19));
+    }
+    RunSummary s = summariseRun(run);
+    TEST_ASSERT_EQUAL_INT32(88600, s.minRunRpm);
+    TEST_ASSERT_TRUE(s.meanFlightRpm > 93300);
+}
+// A turbine that never reaches its set RPM is still a flight, from 15 s after set RPM got there.
+void test_weak_turbine_still_counts() {
+    XloRun run;
+    int t = 0;
+    for (; t < 40; ++t) run.rows.push_back(fr(t, 33000, 33000, 19));
+    for (int k = 0; k < 60; ++k) run.rows.push_back(fr(t++, 90000, 93500, 98));
+    RunSummary s = summariseRun(run);
+    TEST_ASSERT_EQUAL_INT32(90000, s.minRunRpm);
+}
+void test_csv_reads_back() {
+    std::string d = loadDump();
+    XloResult r = parseXlo(d.data(), d.size());
+    std::string csv = runToCsv(r.runs.back());
+    XloRun back = csvToRun(csv);
+    TEST_ASSERT_EQUAL_UINT32(r.runs.back().rows.size(), back.rows.size());
+    TEST_ASSERT_TRUE(csv == runToCsv(back));
+    back.rows[0].airSpd = 65535;                      // no sensor: empty field
+    csv = runToCsv(back);
+    TEST_ASSERT_TRUE(csv == runToCsv(csvToRun(csv)));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_parses_all_rows);
@@ -101,5 +145,8 @@ int main() {
     RUN_TEST(test_last_flight_summary_matches_workbook);
     RUN_TEST(test_aux_and_batt_are_separate_fields);
     RUN_TEST(test_wrap_row_later_than_newest_run);
+    RUN_TEST(test_spool_up_is_not_flight);
+    RUN_TEST(test_weak_turbine_still_counts);
+    RUN_TEST(test_csv_reads_back);
     return UNITY_END();
 }

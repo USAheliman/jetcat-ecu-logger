@@ -158,8 +158,9 @@ times are left empty and `time_source` says why. `session_values_valid` follows 
 same test, because RA1 pump min/max and RRC failsafe counters reset at ECU power-up.
 
 Per-flight trend figures (`last_run`): `start_s` (ignition to run), `peak_start_egt_c`,
-`max_egt_c`, `flight_s`, and means over the time in Run at full throttle from 30 s
-after reaching Run: `mean_flight_rpm`, `mean_flight_egt_c`, `mean_flight_pump_v`.
+`max_egt_c`, `flight_s`, and means over the time in flight
+(Run at 90 % throttle or more, from 30 s after reaching Run and only once the turbine has
+spooled up after each time the throttle is opened; `flight_rule` 2): `mean_flight_rpm`, `mean_flight_egt_c`, `mean_flight_pump_v`.
 A rising mean pump voltage at the same RPM is the classic early sign of a tired pump
 or a fuel restriction.
 

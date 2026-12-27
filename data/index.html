@@ -214,7 +214,7 @@ const METRICS=[
   ["min_flight_rpm","Lowest RPM in flight","rpm",0,true],
   ["min_start_batt_v","Lowest battery during start","V",2,false],
 ];
-// A flight, not a ground run: some time at flight throttle more than 30 s after Run.
+// A flight, not a ground run: some time at flight power (see flightRows).
 function flew(f){return ((f.last_run||{}).mean_flight_rpm||0)>0;}
 const TREND_WINDOW=10, TREND_MIN=5;   // rolling mean ± 2σ of the previous 10 flights, from 5 flights
 
@@ -865,7 +865,7 @@ function trendsView(){
     <div class="note">${list.length} flight${list.length>1?"s":""} shown. The shaded band is the usual range (mean ± 2σ of the previous ${TREND_WINDOW} flights). Circled points are outside it: amber = note, red = check (beyond ± 3σ).
     ${list.length<TREND_MIN+1?` Flags start once ${TREND_MIN+1} flights are shown.`:""}</div></div>
     <div class="card s-teal">${METRICS.map(([key,label])=>chartBlock(label,"t-"+key)+`<div id="tc-${key}"></div>`).join("")}
-    <div class="note">X axis: the ECU's run count, so gaps show flights that were not downloaded. Ground runs (no time at flight throttle) appear in the start charts only. Tap a point to pick it; tap a circled point for its card./div></div>
+    <div class="note">X axis: the ECU's run count, so gaps show flights that were not downloaded. Ground runs (no time at flight throttle) appear in the start charts only. Tap a point to pick it; tap a circled point for its card.</div>
     <div class="card"><div class="btns"><button class="btn primary" onclick="exportTrends()">Trends workbook, all models (Excel)</button></div>
     <div class="note">A sheet per model with every flight's measures, the usual range and the flags, and Excel charts.</div></div>`;
 }
@@ -1508,6 +1508,51 @@ const XLSX_MIME="application/vnd.openxmlformats-officedocument.spreadsheetml.she
 //   Analysed logs   (Flights tab)  every second of each flight shown, with worked-out columns
 //   Trends workbook (Trends tab)   per model, one row per flight of the trend measures and flags
 const XC={thr:"D97706",rpm:"2563EB",set:"94A3B8",egt:"EA580C",pump:"0D9488",batt:"7C3AED",prev:"9CA3AF",bad:"DC2626",band:"9CA3AF",accent:"2563EB"};
+// Which rows of a log count as flight: Run, throttle >= 90 %, more than 30 s after Run, and -
+// after each time the throttle is opened - only once the turbine has spooled up: set RPM
+// within 1 % of its highest in the run (the ECU has finished ramping it) and RPM within 1 % of
+// set RPM, or 15 s after set RPM passed 90 % of its highest, so a weak engine still counts.
+// Same rule as flightRows() in src/xlo_parse.cpp.
+const FLIGHT_RULE=2;
+function flightRows(rows,runT){
+  if(!(runT>=0)) return rows.map(()=>false);
+  const top=rows.reduce((m,r)=>r.st===11&&r.thr>=90&&r.set>m?r.set:m,0);
+  let up=false, since=null;
+  return rows.map(r=>{
+    if(r.st!==11||r.thr<90){up=false;since=null;return false;}
+    if(!up&&r.set*10>=top*9){if(since==null)since=r.t;up=(r.set*100>=top*99&&r.rpm*100>=r.set*99)||r.t-since>=15;}
+    return up&&r.t>runT+30;
+  });
+}
+// Flights summarised by logger firmware before rule 2 counted a late or second spool-up as
+// flight, so their lowest RPM (and the means) can be far too low. Those that look like it are
+// worked out again here from their own log. Remembered, so each log is read only once.
+let refig={}; try{refig=JSON.parse(localStorage.getItem("jcl.refig")||"{}")||{};}catch(e){}
+const refigSig=lr=>[lr.run_t,lr.min_flight_rpm,lr.mean_flight_rpm].join("|");
+const needsRefig=f=>{const lr=f.last_run||{};
+  return !(lr.flight_rule>=FLIGHT_RULE)&&f.log_status==="full"&&lr.mean_flight_rpm>0&&lr.min_flight_rpm<0.95*lr.mean_flight_rpm;};
+function applyRefig(f){
+  const c=refig[f.key]; if(!c||c.sig!==refigSig(f.last_run)) return false;
+  Object.assign(f.last_run,c.v,{flight_rule:FLIGHT_RULE}); return true;
+}
+async function refigure(list){
+  const todo=list.filter(f=>needsRefig(f)&&!applyRefig(f)); let n=0;
+  for(const f of todo){
+    if(list!==flights) return;            // a newer list has been loaded: it does its own
+    try{
+      const log=parseLog(await logText(f)), ok=flightRows(log,f.last_run.run_t), fl=log.filter((r,i)=>ok[i]);
+      if(!log.length) continue;
+      const mean=(k,dp)=>fl.length?+(fl.reduce((s,r)=>s+r[k],0)/fl.length).toFixed(dp):0;
+      refig[f.key]={sig:refigSig(f.last_run),v:{min_flight_rpm:fl.length?Math.min(...fl.map(r=>r.rpm)):-1,
+        mean_flight_rpm:mean("rpm",0),mean_flight_egt_c:mean("egt",1),mean_flight_pump_v:mean("pump",3)}};
+      if(applyRefig(f)) n++;
+    }catch(e){}                           // log not to hand: keep the logger's figures for now
+  }
+  if(!n) return;
+  try{localStorage.setItem("jcl.refig",JSON.stringify(refig));}catch(e){}
+  // Show them, but don't disturb a page where something is being typed.
+  if(list===flights&&(tab==="fleet"||tab==="flights"||tab==="trends")&&!["INPUT","SELECT"].includes((document.activeElement||{}).tagName)) render();
+}
 async function logText(f){
   if(!csvCache[f.key]) csvCache[f.key]=await api("/api/flight.csv?key="+encodeURIComponent(f.key));
   return csvCache[f.key];
@@ -1519,19 +1564,20 @@ function parseLog(text){
 }
 // What the engine is doing each second. Same rules as the logger's flight summary:
 // ignition = state Ignite, running = state Run, flight power = Run at 90 % throttle or more.
+// r.flight comes from flightRows (settling = still spooling up).
 function phaseOf(r,lr){
   const ign=lr.ignition_t>=0?lr.ignition_t:null, run=lr.run_t>=0?lr.run_t:null, sd=lr.shutdown_t>=0?lr.shutdown_t:null;
   if(ign!=null&&r.t<ign) return "Before start";
   if(run==null||r.t<run) return ign==null&&r.st===0?"Off":"Starting";
   if(sd!=null&&r.t>=sd) return r.st===8?"Cooling down":r.st===0?"Off":"Shutting down";
   if(r.st!==11) return STATES[r.st]||"State "+r.st;
-  if(r.thr>=90) return r.t>run+30?"Flight power":"Flight power (settling)";
+  if(r.thr>=90) return r.flight?"Flight power":"Flight power (settling)";
   return "Idle / part power";
 }
 const LOG_COLS=[
   ["Time from ignition (s)",11,"Seconds from ignition (negative = before). Lines the flights up on the start."],
   ["ECU time (s)",9,"Seconds since the ECU was switched on, as logged."],
-  ["Phase",20,"Before start, Starting, Flight power (90 % throttle or more), Idle / part power, Cooling down."],
+  ["Phase",20,"Before start, Starting, Flight power (90 % throttle or more; \"settling\" while the turbine spools up, left out of the in-flight figures), Idle / part power, Cooling down."],
   ["ECU state",16,"The ECU's own state (JetCat state table)."],
   ["RPM",9,"Turbine speed."],
   ["Set RPM",9,"Speed the ECU is aiming for."],
@@ -1554,6 +1600,7 @@ function analysedRows(f,log){
   const rest=pre.length?Math.max(...pre.map(r=>r.batt)):(log.length?log[0].batt:null);
   const rows=[LOG_COLS.map(c=>({v:c[0],s:"h"}))];
   let prev=null;
+  const inFl=flightRows(log,lr.run_t); log.forEach((r,i)=>{r.flight=inFl[i];});
   for(const r of log){
     const dt=prev?r.t-prev.t:0;
     rows.push([r.t-t0,r.t,phaseOf(r,lr),STATES[r.st]||("State "+r.st),r.rpm,r.set,r.set>0?r.set-r.rpm:null,r.egt,
@@ -1861,7 +1908,7 @@ ${H("The figures",`<ul>
 <li><b>Start, ignition to run</b> - seconds from ignition until the turbine was running on its own. A start that gets slower over several flights can point to the glow plug, the starter or the fuel supply.</li>
 <li><b>Peak EGT, start</b> - the hottest exhaust temperature during the start. A hot start shows up here first.</li>
 <li><b>Max EGT, flight</b> - the hottest exhaust temperature while flying.</li>
-<li><b>Mean RPM / Lowest RPM, flight</b> - average and lowest turbine speed while at flight power.</li>
+<li><b>Mean RPM / Lowest RPM, flight</b> - average and lowest turbine speed while at flight power, not counting the time it takes to spool up.</li>
 <li><b>Mean pump, flight</b> - average fuel-pump voltage at flight power. If the pump needs more voltage than usual for the same speed, fuel isn't getting through as easily (filter, tubing, pump wear).</li>
 <li><b>Lowest battery, start</b> - the ECU battery's lowest voltage during the start, when the starter and glow plug draw the most. A falling figure means the battery is tiring.</li>
 <li><b>Shutdown</b> - why the engine stopped, as the ECU reports it. "Shut down via RC" is the normal one.</li>
@@ -2041,7 +2088,7 @@ glossary:`
 <li><b>ECU state</b> - what the ECU says it's doing: Off, Ignite, Accelerate, Run, Cool down and so on.</li>
 <li><b>Ignition</b> - the moment the ECU starts lighting the engine. Time 0 on the charts.</li>
 <li><b>Run</b> - the turbine running on its own after the start.</li>
-<li><b>Flight power</b> - running at 90 % throttle or more. A <b>flight</b> has some time at flight power more than 30 seconds after Run; a <b>ground run</b> doesn't.</li>
+<li><b>Flight power</b> - running at 90 % throttle or more, once the turbine has spooled up to speed (each time the throttle is opened). A <b>flight</b> has some time at flight power more than 30 seconds after Run; a <b>ground run</b> doesn't.</li>
 <li><b>Cool down</b> - after shutdown the ECU spins the engine to cool it. It won't hand over its log until this is finished.</li>
 <li><b>Run number</b> - the ECU's count of successful runs. Each flight's permanent reference.</li>
 <li><b>Engine total</b> - the ECU's total run time for the turbine, in hours.</li>
@@ -2103,8 +2150,10 @@ function toast(msg){let t=$("#toast");if(!t){t=document.createElement("div");t.i
 async function loadFlights(){
   [flights,helis,heliInfo]=await Promise.all([api("/api/flights.json"),api("/api/helis.json"),
     api("/api/heliinfo.json").catch(()=>({}))]);   // older firmware has no service/photo details
+  flights.filter(needsRefig).forEach(applyRefig);
   render();
   loadPhotos();
+  refigure(flights);
 }
 let wasDownloading=false;
 async function pollStatus(){
