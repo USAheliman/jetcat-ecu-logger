@@ -1355,7 +1355,7 @@ function updatesCard(s){
   if(!IN_APP)return "";
   let appV="?";try{appV=AndroidApp.appVersion();}catch(e){}
   const ble=s.via==="ble", board=s.board||"";
-  let fw="";
+  let fw="", list="";
   if(ble&&viewOnly(s)){
     fw=`<div class="note">Only the logger's owner can update its firmware.</div>`;
   }else if(ble){
@@ -1364,17 +1364,22 @@ function updatesCard(s){
     if(!board)fw+=`<div class="note">This logger's firmware is older than the update feature: install it once with PlatformIO, then updates work from here.</div>`;
     else if(fwRel&&fwRel.error)fw+=`<div class="note">Could not get the release list: ${esc(fwRel.error)}</div>`;
     else if(fwRel&&fwRel.releases){
-      fw+=fwRel.releases.length?fwRel.releases.map(r=>{
-        const has=r.boards.includes(board), here=r.version===s.fw;
-        return `<div class="kv" style="margin:8px 0"><div class="k">${r.test?"<b>Test build</b> ":""}${esc(r.version)} · ${esc(r.date)}${here?" · running now":""}</div>
-          <div class="note" style="white-space:pre-wrap">${esc(r.notes||"")}</div>
-          ${has?`<button class="btn${here?"":" primary"}" ${window.__fwBusy?"disabled":""} onclick="installFw('${esc(r.tag)}','${esc(r.version)}')">${here?"Install again":"Install "+esc(r.version)}</button>`
-               :`<div class="note">No firmware for this board in this release.</div>`}</div>`;}).join("")
-        :`<div class="note">No releases published yet.</div>`;
+      // The test build first, then the latest release, then the older ones folded away.
+      const row=r=>{
+        const has=r.boards.includes(board), here=r.version===s.fw, notes=(r.notes||"").trim(), nl=notes.indexOf("\n");
+        // The test build's page keeps the date it was first made; the build's own date is in its notes.
+        const date=r.test?(/\d{1,2} \w{3} \d{4} \d\d:\d\d UTC/.exec(notes)||[""])[0]:r.date;
+        return `<div class="kv" style="margin:12px 0"><div class="k">${r.test?"<b>Test build</b> ":""}${esc(r.version)}${date?" · "+esc(date):""}${here?" · running now":""}</div>
+          ${r.test?"":nl<0?`<div class="note">${esc(notes)}</div>`:`<details class="note"><summary>${esc(notes.slice(0,nl).trim())}</summary><div style="white-space:pre-wrap;margin-top:6px">${esc(notes.slice(nl).trim())}</div></details>`}
+          ${has?`<button class="btn${here?"":" primary"}" style="margin-top:8px" ${window.__fwBusy?"disabled":""} onclick="installFw('${esc(r.tag)}','${esc(r.version)}')">${here?"Install again":"Install "+esc(r.version)}</button>`
+               :`<div class="note">No firmware for this board in this release.</div>`}</div>`;};
+      const rel=fwRel.releases.filter(r=>!r.test), test=fwRel.releases.filter(r=>r.test);
+      list=test.map(row).join("")+(rel.length?row(rel[0]):`<div class="note">No releases published yet.</div>`)
+        +(rel.length>1?`<details style="margin-top:12px"><summary>Older versions (${rel.length-1})</summary>${rel.slice(1).map(row).join("")}</details>`:"");
     }else if(fwRel)fw+=`<div class="note">Checking…</div>`;
     if(board)fw+=`<div class="btns"><button class="btn" ${window.__fwBusy?"disabled":""} onclick="fwCheck()">${fwRel?"Check again":"Check for firmware updates"}</button></div>
       <label class="note" style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${fwTest?"checked":""} onchange="setFwTest(this.checked)" style="width:auto">
-      Show test builds (unfinished firmware, for testing only)</label>`;
+      Show test builds (unfinished firmware, for testing only)</label>${list}`;
   }else{
     fw=`<div class="note">Connect to the logger to update its firmware from here.</div>`;
   }
