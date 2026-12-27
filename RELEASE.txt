@@ -1,10 +1,11 @@
-1.4.0
+1.4.1
 
-Owners, names and trend warnings you can't miss.
-- Owners: claim your logger so only your phones can change its settings. Add up to 4 phones; other phones can still look. Hold the button for 10 seconds to release it.
-- Names: give each logger its own name. The header shows which logger you're connected to and its battery. New Loggers button to switch between loggers.
-- Trend warnings: a yellow Note when a figure is outside its usual range, a red Check when it is well outside. They flash on the Fleet page and the flight page until you've seen them; tap one to go straight to its trend chart.
-- Trend charts: tap a dot to pick out that flight; tap a flagged dot for its details, Open flight and Seen it.
-- Logger lights: straight after a download the logger shows a Note (green, with a double yellow blink) or a Check (red and green in turn) until it sleeps or is plugged into an ECU again.
-- Fleet photos are no longer cut off; the Console's command box stays on screen; the Android keyboard no longer covers it.
-- Logger firmware: more working memory for long downloads, and the version shows in Settings.
+Ask an AI, flight times, and fewer false warnings.
+- Ask an AI: a flagged reading on the Trends page can now write a ready-made question for Claude, ChatGPT, Gemini or any other AI. Say what was happening, then copy or share it. The app sends nothing itself, and your ECU's serial number is left out.
+- Your notes are kept with the flight and are included in the backups.
+- Flight times: see when you flew, and switch the charts to time of day. Tap Peak EGT, Max EGT or Lowest RPM to jump to that moment.
+- Lowest RPM in flight no longer counts the engine spooling up. Older flights are corrected too.
+- Fewer false warnings: tiny differences on very steady engines are no longer flagged.
+- Android: swiping back now goes up one level instead of closing the app.
+- Settings > Updates is shorter, with the latest version first.
+- Logger firmware: install it to get flight times when you plug in within about 4 minutes of a flight, and to match the new warnings on the lights.
