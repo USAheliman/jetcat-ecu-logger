@@ -1,5 +1,6 @@
 // JetTrace Logger :: owner.cpp - see owner.h for the rules.
 #include "owner.h"
+#include "logger.h"
 
 #include <Preferences.h>
 
@@ -221,7 +222,7 @@ static bool buttonDown() {
 }
 
 void poll() {
-    // Button: a press opens the claim window; held for 10 s it clears the owners.
+    // Button: a press opens the claim window and stops any trend lights; held for 10 s it clears the owners.
     bool down = buttonDown();
     if (down && !pressing) { pressing = true; pressStart = millis(); releasedByHold = false; }
     if (down && pressing && !releasedByHold && millis() - pressStart >= RELEASE_HOLD_MS) {
@@ -231,7 +232,10 @@ void poll() {
     }
     if (!down && pressing) {
         pressing = false;
-        if (!releasedByHold && millis() - pressStart > 50) openClaimWindow();
+        if (!releasedByHold && millis() - pressStart > 50) {
+            openClaimWindow();
+            g_trendOffRequested = true;   // a short press also stops the trend lights (main.cpp)
+        }
     }
 
     // Keep the advert in step with the name, the model and the flags.

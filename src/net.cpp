@@ -154,6 +154,7 @@ static void hStatus() {
     j += "\"fw\":\"" + jsonEsc(FW) + "\",";
     j += "\"state\":\"" + String(stateName()) + "\",";
     j += "\"trend\":" + String(g_trendLevel) + ",";   // trend flag on the last flight: 0 none, 1 note, 2 check
+    j += "\"trend_key\":\"" + jsonEsc(g_trendKey) + "\",";   // the flight it is for
     j += "\"downloading\":" + String(g_downloading ? "true" : "false") + ",";
     j += "\"dump_bytes\":" + String((unsigned)g_dumpBytes) + ",";
     j += "\"last\":\"" + jsonEsc(g_lastResult) + "\",";
@@ -322,6 +323,15 @@ static void hTime() {
     long diff = (long)time(nullptr) - e;
     if (!clockValid() || diff > 2 || diff < -2) setClock((time_t)e, g_router.viaBle() ? "phone (Bluetooth)" : "browser (WiFi)");
     sendJson("{\"ok\":true,\"clock\":\"" + isoNow() + "\"}");
+}
+
+// Every flag on that flight has been marked "Seen it" on the phone: the logger's trend lights stop.
+// Only for the flight that is showing, so an old flight's "Seen it" can't hide a new flag.
+static void hTrendSeen() {
+    String key = g_router.arg("key");
+    if (!g_trendLevel || !key.length() || key != g_trendKey) { sendJson("{\"ok\":true,\"off\":false}"); return; }
+    g_trendOffRequested = true;
+    sendJson("{\"ok\":true,\"off\":true}");
 }
 
 static void hDownload() {
@@ -511,10 +521,13 @@ static void hNotFound() { g_router.send(404, "text/plain", "not found"); }
 // Every request from a phone or browser restarts the battery build's 10-minute awake timer.
 // LOOK routes are open to every phone; the rest only to an owner once the logger is claimed
 // (an unclaimed logger is open to all, as before owners existed - older apps keep working).
+// The app's status poll (every 3 s while a page is open) doesn't count, so a phone left
+// connected in a pocket no longer keeps the logger awake.
 enum class Access : uint8_t { Look, Owner };
-static void onRoute(const char* path, HTTPMethod m, WebServer::THandlerFunction fn, Access a = Access::Owner) {
-    g_router.on(path, m, [fn, a]() {
-        power::noteActivity();
+static void onRoute(const char* path, HTTPMethod m, WebServer::THandlerFunction fn, Access a = Access::Owner,
+                    bool activity = true) {
+    g_router.on(path, m, [fn, a, activity]() {
+        if (activity) power::noteActivity();
         if (a == Access::Owner && role() == owner::Role::Other) {
             g_router.send(403, "application/json",
                           "{\"ok\":false,\"code\":\"not_owner\",\"error\":\"this logger belongs to someone else - you can look, not change\"}");
@@ -532,7 +545,7 @@ void begin() {
     const Access L = Access::Look;
     onRoute("/", HTTP_GET, hIndex, L);
     onRoute("/index.html", HTTP_GET, hIndex, L);
-    onRoute("/api/status.json", HTTP_GET, hStatus, L);
+    onRoute("/api/status.json", HTTP_GET, hStatus, L, false);   // a poll, not activity (see onRoute)
     onRoute("/api/flights.json", HTTP_GET, hFlights, L);
     onRoute("/api/flight.json", HTTP_GET, hFlightJson, L);
     onRoute("/api/flight.csv", HTTP_GET, hFlightCsv, L);
@@ -555,6 +568,7 @@ void begin() {
     onRoute("/api/heli", HTTP_POST, hSetHeli);
     onRoute("/api/time", HTTP_POST, hTime);
     onRoute("/api/download", HTTP_POST, hDownload);
+    onRoute("/api/trend/seen", HTTP_POST, hTrendSeen);
     onRoute("/api/wifi", HTTP_POST, hWifi);
     onRoute("/api/reboot", HTTP_POST, hReboot);
     onRoute("/api/bleota/begin", HTTP_POST, hBleOtaBegin);

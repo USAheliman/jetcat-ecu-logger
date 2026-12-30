@@ -193,7 +193,9 @@ void poll() {
     // Anything that must keep the logger awake restarts the 10-minute timer.
     bool busy = g_downloading || net::otaBusy();
     // Charging keeps it awake so the LEDs show it; once full the normal 10-minute rule applies.
-    if (ecuPresent() || busy || stay || net::bleConnected() || chg == Charge::Charging) extend();
+    // A connected phone no longer counts by itself: only its requests do (net.cpp onRoute), and
+    // the status poll is not one, so a phone left connected can't keep the logger awake.
+    if (ecuPresent() || busy || stay || chg == Charge::Charging) extend();
 
     if (busy) return;   // never sleep mid-download or mid-update
     if (criticalCount >= 3) { sleepNow("battery critical", !ecuPresent()); return; }

@@ -365,7 +365,18 @@ function flagText(x,short){const lo=Math.max(0,x.lo),dp=x.dp;
 let seen={};try{seen=JSON.parse(localStorage.getItem("jcl.seen")||"{}");}catch(e){}
 const isSeen=(fk,mk)=>(seen[fk]||[]).includes(mk);
 function saveSeen(){try{localStorage.setItem("jcl.seen",JSON.stringify(seen));}catch(e){}render();}
-function markSeen(fk,mk){(seen[fk]=seen[fk]||[]).includes(mk)||seen[fk].push(mk);saveSeen();}
+function markSeen(fk,mk){(seen[fk]=seen[fk]||[]).includes(mk)||seen[fk].push(mk);saveSeen();loggerLightsSeen();}
+// The logger's own trend lights stop once every flag on the flight it is showing has been
+// seen here (/api/trend/seen; older firmware just ignores it). Asked once per flight.
+let loggerSeenAsked=null;
+function loggerLightsSeen(){
+  const k=status&&status.trend&&status.trend_key;
+  if(!k||k===loggerSeenAsked||viewOnly())return;
+  const f=flights.find(x=>x.key===k);if(!f)return;
+  if(flagsFor(f,bySerial()[f.serial]||[f]).some(x=>!isSeen(k,x.key)))return;
+  loggerSeenAsked=k;
+  post("/api/trend/seen",{key:k}).catch(()=>{loggerSeenAsked=null;});
+}
 function unmarkSeen(fk,mk){seen[fk]=(seen[fk]||[]).filter(k=>k!==mk);if(!seen[fk].length)delete seen[fk];saveSeen();}
 // Open a model's trends at one chart with one flight picked (its card under the chart).
 let trendPick=null;   // {key: metric, fk: flight key}
@@ -2314,7 +2325,8 @@ logger:`
 <p class="lead">The logger runs on its own rechargeable battery, wakes up when it's needed and sleeps the rest of the time. Its three lights tell you what it's doing.</p>
 ${H("Waking and sleeping",`<ul>
 <li>It <b>wakes</b> when you plug it into a powered ECU, or when you press its button.</li>
-<li>It <b>stays awake</b> while plugged into the ECU, while the phone is connected, while charging, and for 10 minutes after the last of those.</li>
+<li>It <b>stays awake</b> while plugged into the ECU, while you're using the app with it (copying flights, changing settings), while charging, and for 10 minutes after the last of those.</li>
+<li>Just leaving the app open doesn't keep it awake, so it still goes to sleep if your phone stays connected in your pocket.</li>
 <li>Then it <b>goes to sleep</b> by itself. Press the button to wake it to connect from your phone.</li>
 <li>On Bluetooth it appears as <b>JetTrace-Logger</b>.</li></ul>`)}
 ${H("The lights",`<table class="leds">
@@ -2326,7 +2338,7 @@ ${H("The lights",`<table class="leds">
 <tr><td><span class="led y bl"></span><span class="led g"></span></td><td><b>Green steady, yellow double blink</b></td><td>Flight saved, with a <b>Note</b>: a figure is outside its usual range (2σ). Look at it on the phone when you can.</td></tr>
 <tr><td><span class="led r a1"></span><span class="led g a2"></span></td><td><b>Red and green flashing in turn</b></td><td>Flight saved, with a <b>Check</b>: a figure is well outside its usual range (3σ). Look at it on the phone before the next flight.</td></tr>
 <tr><td><span class="led r ff"></span><span class="led y ff"></span><span class="led g ff"></span></td><td><b>All three flashing fast</b></td><td>Something went wrong. Unplug, plug in again; if it repeats, look at the Console.</td></tr></table>
-<p>The Note and Check lights stay on after you unplug, until the logger goes to sleep or is plugged into an ECU again. The logger works them out from the flights it holds for that model, so with only a few flights on it, it may show fewer than the app.</p>`)}
+<p>The Note and Check lights stay on after you unplug, until you deal with them. To stop them: tap <b>Seen it</b> on each flag for that flight in the app, or <b>press the logger's button once</b>. They also stop when the logger goes to sleep or is plugged into an ECU again. The logger works them out from the flights it holds for that model, so with only a few flights on it, it may show fewer than the app.</p>`)}
 ${H("Battery level and charging",`<p>When you press the button, one light shows the battery level for 3 seconds: <b>green</b> above about 70 %, <b>yellow</b> 30-70 %, <b>red</b> below 30 %.</p>
 <p>While <b>charging</b>, that light flashes slowly. When the battery is <b>full</b>, green stays on. Settings › Logger also shows the battery voltage and percentage.</p>
 <p>If the battery gets very low, the logger turns its radios off and sleeps to protect the battery (never in the middle of a download).</p>`)}`,
@@ -2461,6 +2473,7 @@ async function pollStatus(){
     }
     if(wasDownloading&&!status.downloading) await loadFlights();
     wasDownloading=status.downloading;
+    loggerLightsSeen();
     // Refresh the settings page, but never while something is being typed into it.
     if(tab==="settings"&&![...document.querySelectorAll("#view input")].some(i=>i===document.activeElement||i.value!==i.defaultValue))render();
     else if(tab==="settings")refreshOwnerCard();

@@ -74,10 +74,13 @@ static void showDownload() { leds.set(pwrLed(), LedMode::On, LedMode::SlowFlash)
 
 // Trend flag on the flight just saved (same rule as the phone app's Trends): 0 none, 1 note
 // (outside mean ± 2σ of this model's previous 10 flights), 2 check (outside ± 3σ). Shown on the
-// LEDs from the save until the logger sleeps or an ECU is plugged in again:
+// LEDs from the save until the logger sleeps, an ECU is plugged in again, every flag on that
+// flight is marked "Seen it" on a phone, or the button is pressed once:
 //   note  = green steady with a double yellow blink;  check = red and green alternating.
 int g_trendLevel = 0;
 String g_trendText;          // e.g. "note: start_s 60 (usual 38-58)"
+String g_trendKey;           // the flight the flag is for
+volatile bool g_trendOffRequested = false;
 static bool trendTest = false;   // console "trend test" - lights only
 static void showTrend() {
     if (g_trendLevel >= 2) leds.set(LedMode::AltA, LedMode::Off, LedMode::AltB);
@@ -363,6 +366,7 @@ static bool doDownload() {
     if (!saveFlight(key, clockValid(), now, sysTime, rty, ri1, ra1, rfi, rrc, rs1, rac,
                     parsed, logStatus, xloBuf, len)) return false;
     g_trendLevel = trendEvaluate(key, g_trendText);
+    g_trendKey = g_trendLevel ? key : String();
     trendTest = false;
     Con.println("[trend] " + key + ": " + (g_trendLevel == 2 ? "CHECK - " : g_trendLevel == 1 ? "note - " : "within the usual range") + g_trendText);
     return true;
@@ -525,7 +529,7 @@ static void trendCommand(const String& arg) {
         if (state == State::Saved || state == State::Idle) showTrend();
         Con.println("showing the " + arg.substring(5) + " lights - 'trend off' to stop");
     } else if (arg == "off") {
-        g_trendLevel = 0; trendTest = false; g_trendText = "";
+        g_trendLevel = 0; trendTest = false; g_trendText = ""; g_trendKey = "";
         if (state == State::Saved) showSaved(); else if (state == State::Idle) showIdle();
         Con.println("trend lights off");
     } else if (store::validKey(arg)) {
@@ -898,6 +902,17 @@ void loop() {
     static bool fwConfirmed = false;
     if (!fwConfirmed && millis() > 60000) { net::markFirmwareGood(); fwConfirmed = true; }
 
+    // "Seen it" on a phone or a short button press: the trend lights go back to normal.
+    if (g_trendOffRequested) {
+        g_trendOffRequested = false;
+        if (g_trendLevel) {
+            Con.println("[trend] lights off - " + (trendTest ? String("test") : g_trendKey));
+            g_trendLevel = 0; g_trendText = ""; g_trendKey = ""; trendTest = false;
+            if (state == State::Saved) showSaved();
+            else if (state == State::Idle) showIdle();
+        }
+    }
+
     // Phone or browser asked for a download (only when the ECU is connected or idle).
     if (g_downloadRequested) { g_downloadRequested = false; if (!net::otaBusy()) state = State::Download; }
 
@@ -910,7 +925,7 @@ void loop() {
                 Reply r = ecu.query(Cmd::RTY);
                 if (!r.timeout && r.ok) {
                     Con.println("[ecu] connected: " + r.raw);
-                    g_trendLevel = 0; g_trendText = ""; trendTest = false;   // plugged in again: flag lights end
+                    g_trendLevel = 0; g_trendText = ""; g_trendKey = ""; trendTest = false;   // plugged in again: flag lights end
                     owner::ecuConnected(true);
                     state = State::Download;
                 }

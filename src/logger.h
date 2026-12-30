@@ -5,6 +5,8 @@
 
 extern String   g_lastResult;          // last download result, for status
 extern int      g_trendLevel;          // trend flag on the last flight: 0 none, 1 note, 2 check
+extern String   g_trendKey;            // the flight that flag belongs to
+extern volatile bool g_trendOffRequested;   // "Seen it" on a phone, or a short button press: lights off
 extern volatile bool g_downloading;    // true while talking to the ECU
 extern volatile bool g_downloadRequested;
 extern size_t   g_dumpBytes;           // bytes received so far in the current XLO dump

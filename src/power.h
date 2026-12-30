@@ -7,7 +7,9 @@
 //    on-board button (GPIO2) or the XIAO B button (GPIO0) is pressed.
 //  - Stay awake while the ECU is plugged in, and for cfg::AWAKE_AFTER_MS (10 min) after
 //    it is unplugged, after a button / power-on wake, or after the last phone or browser
-//    request. Never sleep during a download or a firmware update.
+//    request. A connected phone and the app's 3 s status poll don't count by themselves
+//    (30 Dec 2026), so a phone left connected can't keep it awake. Never sleep during a
+//    download or a firmware update.
 //  - While charging (detected from the battery voltage), stay awake so the LEDs can show it.
 //  - Battery below cfg::BATT_CRITICAL_MV: radios off and sleep (wakes again on the ECU,
 //    re-checks, and goes straight back to sleep if still critical).
