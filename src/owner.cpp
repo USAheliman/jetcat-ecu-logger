@@ -3,6 +3,7 @@
 #include "logger.h"
 
 #include <Preferences.h>
+#include <driver/gpio.h>
 
 #include "config.h"
 #include "console.h"
@@ -21,8 +22,7 @@ static bool claimEver = false;     // a claim window has been opened since boot
 static uint32_t claimStart = 0;
 static bool inviteEver = false;
 static uint32_t inviteStart = 0;
-static uint32_t pressStart = 0;
-static bool pressing = false, releasedByHold = false;
+static bool releasedByHold = false;
 static uint32_t flashUntil = 0;
 static String modelName;           // the model name for ecuSerial (store::heliName), cached
 static uint32_t modelReadMs = 0;
@@ -96,7 +96,9 @@ static void save() {
     }
 }
 
+static void attachButton();
 void begin(bool physicalWake) {
+    attachButton();
     prefs.begin("owner", false);
     count = min((int)prefs.getUChar("n", 0), MAX_OWNERS);
     int good = 0;
@@ -222,27 +224,50 @@ static bool buttonDown() {
 }
 
 // Button: a press opens the claim window and stops any trend or fault lights; held for 10 s it
-// clears the owners. Also called from the ECU wait hook (main.cpp ledsIdle): with no ECU, each
-// 2 s probe waits 1 s for a reply, and a short press inside that wait was missed (Mehul, 31 Dec:
-// it took 3-4 presses).
+// clears the owners. Presses are caught by an interrupt on both edges, so none is missed while
+// loop() is busy. 31 Dec: with the app connected, loop() and even the ECU wait hook were held up
+// for 2-3 s at a time, and polling the pin missed whole presses (Mehul needed 3 presses; the
+// console showed one "down" for three). A press counts when down for over 50 ms (bounce is shorter).
+static volatile uint32_t isrDownAt = 0;
+static volatile bool isrDown = false;
+static volatile uint32_t isrPresses = 0, isrLastHeld = 0;
+static void IRAM_ATTR buttonIsr() {
+    bool down = false;
+    for (int p : {cfg::PIN_WAKE_BUTTON, cfg::PIN_BOOT_BUTTON})
+        if (p >= 0 && gpio_get_level((gpio_num_t)p) == 0) down = true;
+    uint32_t now = millis();
+    if (down && !isrDown) { isrDown = true; isrDownAt = now; }
+    else if (!down && isrDown) {
+        isrDown = false;
+        if (now - isrDownAt > 50) { isrLastHeld = now - isrDownAt; isrPresses++; }
+    }
+}
+static void attachButton() {
+    for (int p : {cfg::PIN_WAKE_BUTTON, cfg::PIN_BOOT_BUTTON})
+        if (p >= 0) attachInterrupt(digitalPinToInterrupt(p), buttonIsr, CHANGE);
+    if (buttonDown()) { isrDown = true; isrDownAt = millis(); }   // held through the wake
+}
+
 void pollButton() {
-    bool down = buttonDown();
-    if (down && !pressing) { pressing = true; pressStart = millis(); releasedByHold = false; Con.println("[button] down"); }
-    if (down && pressing && !releasedByHold && millis() - pressStart >= RELEASE_HOLD_MS) {
+    static uint32_t seenPresses = 0;
+    // Held 10 s: release the owners (checked from the level, as before).
+    if (isrDown && !releasedByHold && millis() - isrDownAt >= RELEASE_HOLD_MS && buttonDown()) {
         releasedByHold = true;
         release("button held 10 s");
         flashUntil = millis() + 3000;
     }
-    if (!down && pressing) {
-        pressing = false;
-        uint32_t held = millis() - pressStart;
-        Con.printf("[button] up after %lu ms%s\n", (unsigned long)held,
-                   releasedByHold ? "" : held > 50 ? " - short press" : " - too short, ignored");
-        if (!releasedByHold && held > 50) {
+    if (!isrDown && !buttonDown()) {
+        uint32_t n = isrPresses;
+        if (n != seenPresses) {
+            uint32_t got = n - seenPresses;
+            seenPresses = n;
+            if (releasedByHold) { releasedByHold = false; return; }   // that was the 10 s hold
+            Con.printf("[button] press (%lu ms)%s\n", (unsigned long)isrLastHeld,
+                       got > 1 ? (" x" + String((unsigned long)got)).c_str() : "");
             openClaimWindow();
             g_trendOffRequested = true;   // a short press also stops the trend lights (main.cpp)
             g_faultClearRequested = true; // and the fault lights
-        }
+        } else if (releasedByHold) releasedByHold = false;
     }
 }
 
