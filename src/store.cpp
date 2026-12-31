@@ -71,6 +71,15 @@ void removeAll() {
 size_t usedBytes() { return LittleFS.usedBytes(); }
 size_t totalBytes() { return LittleFS.totalBytes(); }
 size_t freeBytes() { size_t t = totalBytes(), u = usedBytes(); return u < t ? t - u : 0; }
+// For the status reply only: LittleFS.usedBytes() walks the whole file system (about 1 s on
+// 10 MB), and status.json asked for it twice every 3 s, holding loop() up for ~2 s each time
+// (31 Dec). The figure is display-only, so a value up to 60 s old is fine.
+size_t usedBytesCached() {
+    static size_t cached = 0;
+    static uint32_t at = 0;
+    if (!at || millis() - at > 60000) { cached = usedBytes(); at = millis() | 1; }
+    return cached;
+}
 
 // ---------------------------------------------------------------- compressed parts
 static String partPath(const String& key, const char* part, bool gzip) {

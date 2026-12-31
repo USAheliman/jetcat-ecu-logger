@@ -163,9 +163,12 @@ static void hStatus() {
     j += "\"clock\":" + (clockValid() ? "\"" + isoNow() + "\"" : String("null")) + ",";
     j += "\"rtc\":" + String(rtcPresent() ? "true" : "false") + ",";
     j += "\"flights\":" + String((unsigned)store::listKeys().size()) + ",";
-    j += "\"flash_used_kb\":" + String((unsigned)(store::usedBytes() / 1024)) + ",";
-    j += "\"flash_total_kb\":" + String((unsigned)(store::totalBytes() / 1024)) + ",";
-    j += "\"flash_free_kb\":" + String((unsigned)(store::freeBytes() / 1024)) + ",";
+    {   // cached: a fresh figure takes ~1 s (store.cpp usedBytesCached)
+        size_t used = store::usedBytesCached(), total = store::totalBytes();
+        j += "\"flash_used_kb\":" + String((unsigned)(used / 1024)) + ",";
+        j += "\"flash_total_kb\":" + String((unsigned)(total / 1024)) + ",";
+        j += "\"flash_free_kb\":" + String((unsigned)((used < total ? total - used : 0) / 1024)) + ",";
+    }
     j += "\"wifi\":{\"ssid\":\"" + jsonEsc(wifiSsid) + "\",\"connected\":" +
          String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",\"ip\":\"" + ip() + "\",\"rssi\":" +
          String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0) + "},";

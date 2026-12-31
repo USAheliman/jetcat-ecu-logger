@@ -28,6 +28,7 @@ void removeAll();
 size_t usedBytes();
 size_t totalBytes();
 size_t freeBytes();
+size_t usedBytesCached();   // the same as usedBytes(), up to 60 s old: for status replies
 
 // Flight parts ("csv", "raw"), compressed or not.
 bool hasPart(const String& key, const char* part);
