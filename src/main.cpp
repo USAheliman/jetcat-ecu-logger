@@ -51,7 +51,8 @@ volatile bool g_downloadRequested = false;
 size_t g_dumpBytes = 0;
 
 // Called while waiting on the ECU: keep LEDs flashing and keep answering the phone.
-static void ledsIdle()     { leds.update(); net::poll(); owner::pollButton(); }
+static void serviceLightRequests();
+static void ledsIdle()     { leds.update(); net::poll(); owner::pollButton(); serviceLightRequests(); }
 // Red LED: steady = power, slow flash = battery low (battery build).
 static LedMode pwrLed()    { return power::batteryLow() ? LedMode::SlowFlash : LedMode::On; }
 // Idle (no ECU): normally red = power. After a button wake the battery gauge shows for 3 s
@@ -889,6 +890,34 @@ void setup() {
     if (!fsOk || !xloBuf) { state = State::Fault; showFault(); }
 }
 
+// "Seen it" on a phone, a short button press or the app's OK: lights back to normal at once.
+// Called from loop() and from the ECU wait hook: a press was seen within 0.25 s, but the lights
+// only changed when loop() came round again, up to 3 s later (Mehul, 31 Dec), so it looked
+// as if the press had been missed.
+static void serviceLightRequests() {
+    // "Seen it" on a phone or a short button press: the trend lights go back to normal.
+    if (g_trendOffRequested) {
+        g_trendOffRequested = false;
+        if (g_trendLevel) {
+            Con.println("[trend] lights off - " + (trendTest ? String("test") : g_trendKey));
+            g_trendLevel = 0; g_trendText = ""; g_trendKey = ""; trendTest = false;
+            if (state == State::Saved) showSaved();
+            else if (state == State::Idle) showIdle();
+        }
+    }
+
+    // Acted on once the ECU has gone (still plugged in = still in Fault: kept until then).
+    if (g_faultClearRequested && state != State::Fault) {
+        g_faultClearRequested = false;
+        if (g_faultLatched) {
+            Con.println("[dl] fault lights off");
+            g_faultLatched = false;
+            if (state == State::Idle) showIdle();
+        }
+    }
+
+}
+
 void loop() {
     static uint32_t lastProbe = 0, lastReply = 0;
     // Test aid (31 Dec, button presses still missed): report the longest gap between loop
@@ -925,26 +954,7 @@ void loop() {
     static bool fwConfirmed = false;
     if (!fwConfirmed && millis() > 60000) { net::markFirmwareGood(); fwConfirmed = true; }
 
-    // "Seen it" on a phone or a short button press: the trend lights go back to normal.
-    if (g_trendOffRequested) {
-        g_trendOffRequested = false;
-        if (g_trendLevel) {
-            Con.println("[trend] lights off - " + (trendTest ? String("test") : g_trendKey));
-            g_trendLevel = 0; g_trendText = ""; g_trendKey = ""; trendTest = false;
-            if (state == State::Saved) showSaved();
-            else if (state == State::Idle) showIdle();
-        }
-    }
-
-    // Acted on once the ECU has gone (still plugged in = still in Fault: kept until then).
-    if (g_faultClearRequested && state != State::Fault) {
-        g_faultClearRequested = false;
-        if (g_faultLatched) {
-            Con.println("[dl] fault lights off");
-            g_faultLatched = false;
-            if (state == State::Idle) showIdle();
-        }
-    }
+    serviceLightRequests();
 
     // Phone or browser asked for a download (only when the ECU is connected or idle).
     if (g_downloadRequested) { g_downloadRequested = false; if (!net::otaBusy()) state = State::Download; }
@@ -956,6 +966,8 @@ void loop() {
             if (millis() - lastProbe >= cfg::PROBE_INTERVAL_MS) {
                 lastProbe = millis();
                 Reply r = ecu.query(Cmd::RTY);
+                if (millis() - lastProbe > 1500)   // test aid (31 Dec): a 3 s gap in loop()
+                    Con.printf("[ecu] idle probe took %lu ms\n", (unsigned long)(millis() - lastProbe));
                 if (!r.timeout && r.ok) {
                     Con.println("[ecu] connected: " + r.raw);
                     g_trendLevel = 0; g_trendText = ""; g_trendKey = ""; trendTest = false;   // plugged in again: flag lights end
