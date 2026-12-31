@@ -920,18 +920,6 @@ static void serviceLightRequests() {
 
 void loop() {
     static uint32_t lastProbe = 0, lastReply = 0;
-    // Test aid (31 Dec, button presses still missed): report the longest gap between loop
-    // passes, every 10 s, when it is over 150 ms. The button is read once per pass (and in ECU waits).
-    {
-        static uint32_t lastPass = 0, worst = 0, lastReport = 0;
-        uint32_t now = millis();
-        if (lastPass && now - lastPass > worst) worst = now - lastPass;
-        lastPass = now;
-        if (now - lastReport >= 10000) {
-            if (worst > 150) Con.printf("[loop] longest gap %lu ms\n", (unsigned long)worst);
-            worst = 0; lastReport = now;
-        }
-    }
     leds.update();
     pollConsole();
     net::poll();
@@ -966,8 +954,6 @@ void loop() {
             if (millis() - lastProbe >= cfg::PROBE_INTERVAL_MS) {
                 lastProbe = millis();
                 Reply r = ecu.query(Cmd::RTY);
-                if (millis() - lastProbe > 1500)   // test aid (31 Dec): a 3 s gap in loop()
-                    Con.printf("[ecu] idle probe took %lu ms\n", (unsigned long)(millis() - lastProbe));
                 if (!r.timeout && r.ok) {
                     Con.println("[ecu] connected: " + r.raw);
                     g_trendLevel = 0; g_trendText = ""; g_trendKey = ""; trendTest = false;   // plugged in again: flag lights end

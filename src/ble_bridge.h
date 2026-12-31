@@ -383,10 +383,7 @@ inline void bleExecuteRequest() {
     bleActive = true;
     bleSent = false;
     bleCode = 404; bleType = "text/plain"; bleBody = "not found"; bleLocation = "";
-    uint32_t tFn = millis();
     if (fn) fn();
-    if (millis() - tFn > 300)   // test aid (31 Dec): what holds loop() up for 2-3 s
-        Con.printf("[ble] %s %s took %lu ms\n", bleMethod.c_str(), blePath.c_str(), (unsigned long)(millis() - tFn));
     bleActive = false;
 
     if (bleEarlyPumped) {
