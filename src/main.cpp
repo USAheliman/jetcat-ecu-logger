@@ -891,6 +891,18 @@ void setup() {
 
 void loop() {
     static uint32_t lastProbe = 0, lastReply = 0;
+    // Test aid (31 Dec, button presses still missed): report the longest gap between loop
+    // passes, every 10 s, when it is over 150 ms. The button is read once per pass (and in ECU waits).
+    {
+        static uint32_t lastPass = 0, worst = 0, lastReport = 0;
+        uint32_t now = millis();
+        if (lastPass && now - lastPass > worst) worst = now - lastPass;
+        lastPass = now;
+        if (now - lastReport >= 10000) {
+            if (worst > 150) Con.printf("[loop] longest gap %lu ms\n", (unsigned long)worst);
+            worst = 0; lastReport = now;
+        }
+    }
     leds.update();
     pollConsole();
     net::poll();

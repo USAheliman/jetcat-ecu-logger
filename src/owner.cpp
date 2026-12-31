@@ -227,7 +227,7 @@ static bool buttonDown() {
 // it took 3-4 presses).
 void pollButton() {
     bool down = buttonDown();
-    if (down && !pressing) { pressing = true; pressStart = millis(); releasedByHold = false; }
+    if (down && !pressing) { pressing = true; pressStart = millis(); releasedByHold = false; Con.println("[button] down"); }
     if (down && pressing && !releasedByHold && millis() - pressStart >= RELEASE_HOLD_MS) {
         releasedByHold = true;
         release("button held 10 s");
@@ -235,7 +235,10 @@ void pollButton() {
     }
     if (!down && pressing) {
         pressing = false;
-        if (!releasedByHold && millis() - pressStart > 50) {
+        uint32_t held = millis() - pressStart;
+        Con.printf("[button] up after %lu ms%s\n", (unsigned long)held,
+                   releasedByHold ? "" : held > 50 ? " - short press" : " - too short, ignored");
+        if (!releasedByHold && held > 50) {
             openClaimWindow();
             g_trendOffRequested = true;   // a short press also stops the trend lights (main.cpp)
             g_faultClearRequested = true; // and the fault lights
