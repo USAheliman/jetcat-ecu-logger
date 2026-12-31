@@ -221,8 +221,11 @@ static bool buttonDown() {
     return false;
 }
 
-void poll() {
-    // Button: a press opens the claim window and stops any trend lights; held for 10 s it clears the owners.
+// Button: a press opens the claim window and stops any trend or fault lights; held for 10 s it
+// clears the owners. Also called from the ECU wait hook (main.cpp ledsIdle): with no ECU, each
+// 2 s probe waits 1 s for a reply, and a short press inside that wait was missed (Mehul, 31 Dec:
+// it took 3-4 presses).
+void pollButton() {
     bool down = buttonDown();
     if (down && !pressing) { pressing = true; pressStart = millis(); releasedByHold = false; }
     if (down && pressing && !releasedByHold && millis() - pressStart >= RELEASE_HOLD_MS) {
@@ -235,8 +238,13 @@ void poll() {
         if (!releasedByHold && millis() - pressStart > 50) {
             openClaimWindow();
             g_trendOffRequested = true;   // a short press also stops the trend lights (main.cpp)
+            g_faultClearRequested = true; // and the fault lights
         }
     }
+}
+
+void poll() {
+    pollButton();
 
     // Keep the advert in step with the name, the model and the flags.
     static uint32_t lastCheck = 0;

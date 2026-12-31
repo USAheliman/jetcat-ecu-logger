@@ -175,6 +175,7 @@ input[type=date]{display:block;min-width:0;max-width:100%;-webkit-appearance:non
 .linkbtn{border:0;background:none;color:var(--accent);font:inherit;font-size:14px;padding:6px 0;cursor:pointer}
 #con{font:12px/1.35 ui-monospace,Consolas,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;
   padding:8px;margin:10px 0;height:58vh;overflow:auto;white-space:pre-wrap;word-break:break-all}
+.failnote{margin-top:6px;padding:8px 10px;border-radius:8px;background:#FEF3C7;color:#7C2D12;font-size:14px;text-align:left}.failnote button{margin-left:6px;min-height:32px;padding:0 12px}
 </style>
 </head>
 <body>
@@ -2333,11 +2334,11 @@ ${H("The lights",`<table class="leds">
 <tr><td><span class="led r"></span></td><td><b>Red steady</b></td><td>Awake and working.</td></tr>
 <tr><td><span class="led r fl"></span></td><td><b>Red slow flash</b></td><td>Battery low - charge it soon.</td></tr>
 <tr><td><span class="led y"></span></td><td><b>Yellow steady</b></td><td>Talking to the ECU.</td></tr>
-<tr><td><span class="led g fl"></span></td><td><b>Green slow flash</b> (with yellow)</td><td>Copying the flight from the ECU. Leave it plugged in.</td></tr>
+<tr><td><span class="led g fl"></span></td><td><b>Green slow flash</b> (with yellow)</td><td>Copying the flight from the ECU. Leave it plugged in, and leave the model switched on.</td></tr>
 <tr><td><span class="led g"></span></td><td><b>Green steady</b> (with yellow)</td><td>Flight saved. You can unplug it.</td></tr>
 <tr><td><span class="led y bl"></span><span class="led g"></span></td><td><b>Green steady, yellow double blink</b></td><td>Flight saved, with a <b>Note</b>: a figure is outside its usual range (2σ). Look at it on the phone when you can.</td></tr>
 <tr><td><span class="led r a1"></span><span class="led g a2"></span></td><td><b>Red and green flashing in turn</b></td><td>Flight saved, with a <b>Check</b>: a figure is well outside its usual range (3σ). Look at it on the phone before the next flight.</td></tr>
-<tr><td><span class="led r ff"></span><span class="led y ff"></span><span class="led g ff"></span></td><td><b>All three flashing fast</b></td><td>Something went wrong. Unplug, plug in again; if it repeats, look at the Console.</td></tr></table>
+<tr><td><span class="led r ff"></span><span class="led y ff"></span><span class="led g ff"></span></td><td><b>All three flashing fast</b></td><td>The download didn't finish, often because the model was switched off too soon. That flight isn't saved yet: switch the model on and plug the logger in again before your next flight, or the flight is lost. The app says which run it was. Press the button once to stop the lights. If it keeps happening, look at the Console.</td></tr></table>
 <p>The Note and Check lights stay on after you unplug, until you deal with them. To stop them: tap <b>Seen it</b> on each flag for that flight in the app, or <b>press the logger's button once</b>. They also stop when the logger goes to sleep or is plugged into an ECU again. The logger works them out from the flights it holds for that model, so with only a few flights on it, it may show fewer than the app.</p>`)}
 ${H("Battery level and charging",`<p>When you press the button, one light shows the battery level for 3 seconds: <b>green</b> above about 70 %, <b>yellow</b> 30-70 %, <b>red</b> below 30 %.</p>
 <p>While <b>charging</b>, that light flashes slowly. When the battery is <b>full</b>, green stays on. Settings › Logger also shows the battery voltage and percentage.</p>
@@ -2450,6 +2451,18 @@ async function loadFlights(){
   loadPhotos();
   refigure(flights);
 }
+// A download that didn't finish (firmware 31 Dec+: status.failed, fail_key "<serial>-<run>").
+// The flight isn't on the logger; it can still be copied until the next flight is flown.
+function failNote(st){
+  if(!st.failed||st.via==="phone")return "";
+  const run=(st.fail_key||"").split("-").pop().replace(/^0+(?=\d)/,"");
+  const what=run?`Run ${run} wasn't copied`:"The last download didn't finish";
+  const how=st.state==="Fault"?"Unplug the logger, then plug it in again.":
+    "Switch the model on and plug the logger in again before you fly, or that flight is lost.";
+  return `<div class="failnote"><b>${esc(what)}.</b> ${esc(how)}`+
+    (st.state==="Fault"||viewOnly(st)?"":` <button onclick="faultOk(this)">OK</button>`)+`</div>`;
+}
+async function faultOk(b){b.disabled=true;try{await post("/api/fault/clear",{});}catch(e){}pollStatus();}
 let wasDownloading=false;
 async function pollStatus(){
   if(window.__fwBusy)return;   // a firmware install owns the Bluetooth link
@@ -2467,9 +2480,9 @@ async function pollStatus(){
         :`${status.flights} flight${status.flights===1?"":"s"} on this phone · logger not connected`):
         (status.owner?`${status.owner.name} · `:"")+`${status.flights} flight${status.flights===1?"":"s"}`+
         (!status.owner||status.via!=="ble"?` · ${viaText(status.via)}`:"");
-      const l2=status.via==="phone"?"":[battText(status),status.state==="Fault"?"last download failed":"",
+      const l2=status.via==="phone"?"":[battText(status),status.state==="Fault"&&!status.failed?"last download failed":"",
         viewOnly(status)?"someone else's logger: look only":""].filter(Boolean).join(" · ");
-      $("#status").innerHTML=esc(l1)+(l2?"<br>"+esc(l2):"");
+      $("#status").innerHTML=esc(l1)+(l2?"<br>"+esc(l2):"")+failNote(status);
     }
     if(wasDownloading&&!status.downloading) await loadFlights();
     wasDownloading=status.downloading;

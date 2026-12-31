@@ -34,6 +34,7 @@ constexpr size_t   LOGGER_NAME_MAX = 20;
 
 void begin(bool physicalWake);   // physicalWake: power-on, ECU or button (not the battery timer)
 void poll();                      // from loop(): button, windows, advert updates
+void pollButton();                // the button alone; also called while waiting on the ECU
 
 // The ECU: called when it starts / stops answering, and with its serial once read.
 void ecuConnected(bool on);

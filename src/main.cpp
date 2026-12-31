@@ -51,7 +51,7 @@ volatile bool g_downloadRequested = false;
 size_t g_dumpBytes = 0;
 
 // Called while waiting on the ECU: keep LEDs flashing and keep answering the phone.
-static void ledsIdle()     { leds.update(); net::poll(); }
+static void ledsIdle()     { leds.update(); net::poll(); owner::pollButton(); }
 // Red LED: steady = power, slow flash = battery low (battery build).
 static LedMode pwrLed()    { return power::batteryLow() ? LedMode::SlowFlash : LedMode::On; }
 // Idle (no ECU): normally red = power. After a button wake the battery gauge shows for 3 s
@@ -62,7 +62,16 @@ static void gaugeLeds(LedMode m) {
     int g = power::gaugeLevel();
     leds.set(g == 0 ? m : LedMode::Off, g == 1 ? m : LedMode::Off, g == 2 ? m : LedMode::Off);
 }
+// A failed download keeps its fault lights after the ECU is switched off or unplugged, until an
+// ECU is plugged in again, the button is pressed, the app's OK is tapped, or the logger sleeps.
+// Before 31 Dec they ended 10 s after the ECU stopped answering, so a download cut off by
+// switching the model off (run 585, 30 Dec) passed unnoticed.
+bool g_faultLatched = false;
+String g_failKey;
+volatile bool g_faultClearRequested = false;
+static void showFault();
 static void showIdle() {
+    if (g_faultLatched) { showFault(); return; }
     if (g_trendLevel) { showTrend(); return; }
     if (!cfg::HAS_BATTERY || power::gaugeLevel() < 0) { leds.set(pwrLed(), LedMode::Off, LedMode::Off); return; }
     if (power::charge() == power::Charge::Full) leds.set(LedMode::Off, LedMode::Off, LedMode::On);
@@ -264,6 +273,7 @@ static int trendEvaluate(const String& key, String& text);
 
 // ---------------------------------------------------------------- download
 static bool doDownload() {
+    g_failKey = "";
     showDownload();
     Con.println("[dl] reading summary");
 
@@ -287,6 +297,7 @@ static bool doDownload() {
     snprintf(keyBuf, sizeof(keyBuf), "%s-%04ld", serial.c_str(), runsOk);
     String key(keyBuf);
     owner::noteEcuSerial(serial);   // the advert shows this model's name
+    g_failKey = key;                // named in the app if this download fails
     Con.printf("[dl] ECU serial %s, runs OK %ld, ECU system time %ld s -> key %s\n",
                   serial.c_str(), runsOk, sysTime, key.c_str());
 
@@ -913,6 +924,16 @@ void loop() {
         }
     }
 
+    // Acted on once the ECU has gone (still plugged in = still in Fault: kept until then).
+    if (g_faultClearRequested && state != State::Fault) {
+        g_faultClearRequested = false;
+        if (g_faultLatched) {
+            Con.println("[dl] fault lights off");
+            g_faultLatched = false;
+            if (state == State::Idle) showIdle();
+        }
+    }
+
     // Phone or browser asked for a download (only when the ECU is connected or idle).
     if (g_downloadRequested) { g_downloadRequested = false; if (!net::otaBusy()) state = State::Download; }
 
@@ -926,6 +947,7 @@ void loop() {
                 if (!r.timeout && r.ok) {
                     Con.println("[ecu] connected: " + r.raw);
                     g_trendLevel = 0; g_trendText = ""; g_trendKey = ""; trendTest = false;   // plugged in again: flag lights end
+                    g_faultLatched = false;   // and a failed download is tried again now
                     owner::ecuConnected(true);
                     state = State::Download;
                 }
@@ -940,8 +962,8 @@ void loop() {
             bool ok = doDownload();
             g_downloading = false;
             lastReply = millis();
-            if (ok) { state = State::Saved; showSaved(); }
-            else { Con.println("[dl] FAULT: " + g_lastResult); state = State::Fault; showFault(); }
+            if (ok) { state = State::Saved; g_faultLatched = false; showSaved(); }
+            else { Con.println("[dl] FAULT: " + g_lastResult); state = State::Fault; g_faultLatched = true; showFault(); }
             break;
         }
 

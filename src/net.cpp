@@ -158,6 +158,8 @@ static void hStatus() {
     j += "\"downloading\":" + String(g_downloading ? "true" : "false") + ",";
     j += "\"dump_bytes\":" + String((unsigned)g_dumpBytes) + ",";
     j += "\"last\":\"" + jsonEsc(g_lastResult) + "\",";
+    j += "\"failed\":" + String(g_faultLatched ? "true" : "false") + ",";   // last download failed, not yet cleared
+    j += "\"fail_key\":\"" + jsonEsc(g_faultLatched ? g_failKey : String()) + "\",";
     j += "\"clock\":" + (clockValid() ? "\"" + isoNow() + "\"" : String("null")) + ",";
     j += "\"rtc\":" + String(rtcPresent() ? "true" : "false") + ",";
     j += "\"flights\":" + String((unsigned)store::listKeys().size()) + ",";
@@ -332,6 +334,12 @@ static void hTrendSeen() {
     if (!g_trendLevel || !key.length() || key != g_trendKey) { sendJson("{\"ok\":true,\"off\":false}"); return; }
     g_trendOffRequested = true;
     sendJson("{\"ok\":true,\"off\":true}");
+}
+
+// The app's OK on a failed-download warning: the fault lights stop (main.cpp).
+static void hFaultClear() {
+    g_faultClearRequested = true;
+    sendJson("{\"ok\":true}");
 }
 
 static void hDownload() {
@@ -569,6 +577,7 @@ void begin() {
     onRoute("/api/time", HTTP_POST, hTime);
     onRoute("/api/download", HTTP_POST, hDownload);
     onRoute("/api/trend/seen", HTTP_POST, hTrendSeen);
+    onRoute("/api/fault/clear", HTTP_POST, hFaultClear);
     onRoute("/api/wifi", HTTP_POST, hWifi);
     onRoute("/api/reboot", HTTP_POST, hReboot);
     onRoute("/api/bleota/begin", HTTP_POST, hBleOtaBegin);
