@@ -1,11 +1,10 @@
-1.4.1
+1.4.2
 
-Ask an AI, flight times, and fewer false warnings.
-- Ask an AI: a flagged reading on the Trends page can now write a ready-made question for Claude, ChatGPT, Gemini or any other AI. Say what was happening, then copy or share it. The app sends nothing itself, and your ECU's serial number is left out.
-- Your notes are kept with the flight and are included in the backups.
-- Flight times: see when you flew, and switch the charts to time of day. Tap Peak EGT, Max EGT or Lowest RPM to jump to that moment.
-- Lowest RPM in flight no longer counts the engine spooling up. Older flights are corrected too.
-- Fewer false warnings: tiny differences on very steady engines are no longer flagged.
-- Android: swiping back now goes up one level instead of closing the app.
-- Settings > Updates is shorter, with the latest version first.
-- Logger firmware: install it to get flight times when you plug in within about 4 minutes of a flight, and to match the new warnings on the lights.
+Logger lights and sleep fixes.
+- Trend lights stop as soon as you tap Seen it on every flag for that flight, or with one press of the logger's button.
+- The button now reacts to every press, even while the app is connected.
+- A phone left connected no longer keeps the logger awake. It sleeps 10 minutes after you stop using the app.
+- If a download fails (for example, the model is switched off while copying), the fault lights stay on and the app tells you which run wasn't copied. Switch the model back on and plug the logger in again before you fly, or that run will be lost.
+- The app responds faster while connected to the logger.
+- Help updated to match.
+- Logger firmware: install it to get these fixes.
