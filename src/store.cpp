@@ -19,7 +19,14 @@ bool exists(const String& key) {
     return LittleFS.exists(String(DIR) + "/" + key + ".json");
 }
 
+// The flight list is cached: walking the folder opens every file (~75 files, about 1.4 s on
+// 31 Dec), and status.json counted flights every 3 s. Any write or remove in the store clears it.
+static std::vector<String> keyCache;
+static bool keyCacheOk = false;
+static void keysChanged() { keyCacheOk = false; }
+
 bool write(const String& path, const uint8_t* data, size_t len) {
+    keysChanged();
     String tmp = path + ".tmp";
     File f = LittleFS.open(tmp, "w");
     if (!f) return false;
@@ -31,6 +38,7 @@ bool write(const String& path, const uint8_t* data, size_t len) {
 }
 
 std::vector<String> listKeys() {
+    if (keyCacheOk) return keyCache;
     std::vector<String> keys;
     File d = LittleFS.open(DIR);
     if (!d) return keys;
@@ -40,6 +48,8 @@ std::vector<String> listKeys() {
         if (slash >= 0) n = n.substring(slash + 1);
         if (n.endsWith(".json")) keys.push_back(n.substring(0, n.length() - 5));
     }
+    keyCache = keys;
+    keyCacheOk = true;
     return keys;
 }
 
@@ -56,6 +66,7 @@ bool printFile(const String& path, Print& out) {
 }
 
 bool removeFlight(const String& key) {
+    keysChanged();
     bool any = false;
     for (const char* ext : {".json", ".csv", ".raw", ".csv.gz", ".raw.gz"}) {
         String p = String(DIR) + "/" + key + ext;
